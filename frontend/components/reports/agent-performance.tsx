@@ -1,33 +1,57 @@
+'use client'
+
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, Clock3, Timer, UsersRound } from 'lucide-react'
-import { agents } from '@/lib/saasdesk-data'
+import type { SupportReport } from '@backend/services/reports'
 import { MetricCard } from '@/components/shared/ui'
 
 export function AgentPerformance() {
+  const [report, setReport] = useState<SupportReport | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    void (async () => {
+      setLoading(true)
+      try {
+        const res = await fetch('/api/reports', { cache: 'no-store' })
+        if (res.ok) {
+          const data = (await res.json()) as { report: SupportReport }
+          setReport(data.report)
+        }
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [])
+
+  const s = report?.summary
+  const agents = report?.agentPerformance ?? []
+
   return (
     <>
       <div className="metric-grid">
         <MetricCard
           label="SLA compliance"
-          value="92%"
+          value={`${s?.slaCompliancePct ?? 100}%`}
           note="Answered within target"
           icon={Timer}
         />
         <MetricCard
           label="Avg first response"
-          value="48m"
+          value={s?.avgFirstResponseLabel ?? '—'}
           note="Across all agents"
           icon={Clock3}
         />
         <MetricCard
           label="Avg resolution"
-          value="5h 3m"
+          value={s?.avgResolutionLabel ?? '—'}
           note="Resolved tickets"
           icon={ArrowUpRight}
         />
         <MetricCard
           label="Active agents"
-          value="14"
-          note="Across 3 teams"
+          value={String(agents.length)}
+          note="With assigned tickets"
           icon={UsersRound}
         />
       </div>
@@ -55,17 +79,24 @@ export function AgentPerformance() {
                   <td>{a.open}</td>
                   <td>{a.resolved}</td>
                   <td>{a.breached}</td>
-                  <td>{a.reply}</td>
+                  <td>{a.avgReplyLabel}</td>
                   <td>
                     <div className="flex items-center gap-2">
-                      {a.compliance}
-                      <span className="h-1.5 w-14 rounded bg-[var(--success)]" />
+                      {a.compliancePct}%
+                      <span
+                        className="h-1.5 rounded bg-[var(--success)]"
+                        style={{ width: `${Math.max(8, Math.round(a.compliancePct * 0.56))}px` }}
+                      />
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {loading && <div className="empty-state">Loading agent metrics…</div>}
+          {!loading && agents.length === 0 && (
+            <div className="empty-state">No agent activity recorded yet.</div>
+          )}
         </div>
       </div>
     </>

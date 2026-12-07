@@ -1,18 +1,38 @@
-import { Search } from 'lucide-react'
-import { articles } from '@/lib/saasdesk-data'
+'use client'
+
+import { useEffect, useState } from 'react'
+import { Search, X } from 'lucide-react'
+import type { KbArticleView } from '@backend/types/database'
 import { ActionButton, StatusPill } from '@/components/shared/ui'
 
 export function KnowledgeBase({
   query,
   setQuery,
-  onArticle,
 }: {
   query: string
   setQuery: (value: string) => void
-  onArticle: () => void
 }) {
+  const [articles, setArticles] = useState<KbArticleView[]>([])
+  const [loading, setLoading] = useState(true)
+  const [activeArticle, setActiveArticle] = useState<KbArticleView | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      setLoading(true)
+      try {
+        const res = await fetch('/api/kb', { cache: 'no-store' })
+        if (res.ok) {
+          const data = (await res.json()) as { articles: KbArticleView[] }
+          setArticles((data.articles ?? []).filter((a) => a.is_published))
+        }
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [])
+
   const list = articles.filter((a) =>
-    `${a.title} ${a.category} ${a.description}`
+    `${a.title} ${a.category} ${a.content}`
       .toLowerCase()
       .includes(query.toLowerCase()),
   )
@@ -31,9 +51,16 @@ export function KnowledgeBase({
               aria-label="Search help articles"
             />
           </label>
-          <ActionButton onClick={onArticle}>Search</ActionButton>
+          <ActionButton
+            onClick={() => {
+              if (list[0]) setActiveArticle(list[0])
+            }}
+          >
+            Search
+          </ActionButton>
         </div>
       </div>
+
       <div className="mb-4 flex flex-wrap gap-2">
         {[
           'All topics',
@@ -52,25 +79,69 @@ export function KnowledgeBase({
           </button>
         ))}
       </div>
-      <div className="article-grid">
-        {list.map((a) => (
-          <button
-            className="article-card text-left"
-            onClick={onArticle}
-            key={a.title}
-          >
-            <StatusPill>{a.category}</StatusPill>
-            <h3>{a.title}</h3>
-            <p>{a.description}</p>
-            <div className="mt-3 flex justify-between text-[11px] text-slate-400">
-              <span>Updated 07 Dec 2026</span>
-              <span>Read article →</span>
-            </div>
-          </button>
-        ))}
-      </div>
-      {!list.length && (
+
+      {loading ? (
+        <div className="empty-state">Loading articles…</div>
+      ) : (
+        <div className="article-grid">
+          {list.map((a) => (
+            <button
+              className="article-card text-left"
+              onClick={() => setActiveArticle(a)}
+              key={a.id}
+            >
+              <StatusPill>{a.category}</StatusPill>
+              <h3>{a.title}</h3>
+              <p>{a.content.slice(0, 110)}</p>
+              <div className="mt-3 flex justify-between text-[11px] text-slate-400">
+                <span>
+                  Updated{' '}
+                  {new Date(a.updated_at).toLocaleDateString('en-GB', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+                <span>Read article →</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!loading && !list.length && (
         <div className="empty-state">No help articles match your search.</div>
+      )}
+
+      {activeArticle && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setActiveArticle(null)}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2>{activeArticle.title}</h2>
+              <button
+                onClick={() => setActiveArticle(null)}
+                aria-label="Close"
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <div className="modal-content flex flex-col gap-3">
+              <StatusPill>{activeArticle.category}</StatusPill>
+              <div className="notice">{activeArticle.content}</div>
+              <div className="modal-actions">
+                <button
+                  className="button button-primary"
+                  onClick={() => setActiveArticle(null)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </>
   )

@@ -8,7 +8,7 @@ export async function GET() {
     return NextResponse.json({ user: null }, { status: 401 })
   }
 
-  if (user.status === 'suspended') {
+  if (!user.isActive) {
     return NextResponse.json(
       { user: null, error: 'Your account is suspended.' },
       { status: 403 },

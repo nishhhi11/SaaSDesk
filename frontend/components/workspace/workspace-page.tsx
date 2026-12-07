@@ -1,9 +1,10 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, Clock3, Search, Ticket, Timer } from 'lucide-react'
+import type { TicketView } from '@backend/types/database'
+import { mapTicketRowToView } from '@/lib/ticket-mapper'
 import { isPageAllowedForRole, type SaaSRole } from '@/types/saasdesk'
-import { tickets } from '@/lib/saasdesk-data'
 import { MetricCard, PageHeading } from '@/components/shared/ui'
 import { DashboardPage } from '@/components/dashboard/dashboard-page'
 import { TicketTable } from '@/components/tickets/ticket-table'
@@ -28,7 +29,7 @@ const pageDescription: Record<string, string> = {
   'SLA monitoring':
     'Open tickets ordered by urgency. Breaches are highlighted for escalation.',
   Reports:
-    'Every figure is calculated from sample ticket records at the moment this page loads.',
+    'Every figure is calculated from ticket records at the moment this page loads.',
   'Agent performance':
     'Workload, response times and SLA compliance for every support agent.',
   'Knowledge base':
@@ -36,7 +37,7 @@ const pageDescription: Record<string, string> = {
   'Article management':
     'Draft, publish and retire help articles. Drafts stay hidden from customers.',
   'Users & roles':
-    'Customer logins and staff accounts. Role permissions are presented for the prototype.',
+    'Customer logins and staff accounts with database-enforced role permissions.',
   Customers:
     'The companies SaaSDesk supports. Customer logins are linked by email address.',
   Priorities:
@@ -56,18 +57,44 @@ const pageDescription: Record<string, string> = {
 export function WorkspacePage({
   page,
   role,
+  userName,
+  userEmail,
+  isAdmin,
   setPage,
   notify,
   onTicket,
 }: {
   page: string
   role: SaaSRole
+  userName: string
+  userEmail: string
+  isAdmin: boolean
   setPage: (page: string) => void
   notify: (message: string) => void
   onTicket: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('All statuses')
+  const [priorityFilter, setPriorityFilter] = useState('All priorities')
+  const [liveTickets, setLiveTickets] = useState<TicketView[]>([])
+  const [ticketsLoading, setTicketsLoading] = useState(true)
+
+  const loadTickets = useCallback(async () => {
+    setTicketsLoading(true)
+    try {
+      const res = await fetch('/api/tickets', { cache: 'no-store' })
+      if (res.ok) {
+        const data = (await res.json()) as { tickets: TicketView[] }
+        setLiveTickets(data.tickets ?? [])
+      }
+    } finally {
+      setTicketsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadTickets()
+  }, [loadTickets])
 
   if (!isPageAllowedForRole(page, role)) {
     return (
@@ -90,33 +117,44 @@ export function WorkspacePage({
     )
   }
 
-  const roleTickets =
-    role === 'Customer'
-      ? tickets.filter((ticket) => ticket.customer === 'Nadia Fischer')
-      : role === 'Support agent'
-        ? tickets.filter((ticket) => ticket.assignee === 'Priya Raman')
-        : tickets
+  const viewTickets = useMemo(
+    () => liveTickets.map(mapTicketRowToView),
+    [liveTickets],
+  )
 
   const filtered = useMemo(
     () =>
-      roleTickets.filter(
+      viewTickets.filter(
         (t) =>
           `${t.id} ${t.subject} ${t.customer} ${t.assignee}`
             .toLowerCase()
             .includes(query.toLowerCase()) &&
-          (statusFilter === 'All statuses' || t.status === statusFilter),
+          (statusFilter === 'All statuses' || t.status === statusFilter) &&
+          (priorityFilter === 'All priorities' || t.priority === priorityFilter),
       ),
-    [roleTickets, query, statusFilter],
+    [viewTickets, query, statusFilter, priorityFilter],
   )
+
+  const slaOrder: Record<string, number> = {
+    Breached: 0,
+    'At risk': 1,
+    'On track': 2,
+    Met: 3,
+  }
 
   const rows =
     page === 'Assigned tickets'
-      ? roleTickets.filter((t) => t.assignee !== 'Unassigned')
-      : page === 'My tickets'
-        ? roleTickets
+      ? filtered.filter((t) => t.assignee !== 'Unassigned')
+      : page === 'SLA monitoring'
+        ? [...filtered].sort(
+            (a, b) => (slaOrder[a.sla] ?? 9) - (slaOrder[b.sla] ?? 9),
+          )
         : filtered
 
   const heading = page.startsWith('Ticket ') ? 'Ticket details' : page
+  const openCount = viewTickets.filter((t) => t.status !== 'Resolved').length
+  const atRiskCount = viewTickets.filter((t) => t.sla === 'At risk').length
+  const breachedCount = viewTickets.filter((t) => t.sla === 'Breached').length
 
   return (
     <>
@@ -125,14 +163,14 @@ export function WorkspacePage({
           title={heading}
           description={
             pageDescription[page] ||
-            'SaaSDesk sample workspace · all records shown are demonstration data.'
+            'SaaSDesk workspace · connected to Supabase.'
           }
           onNew={
             ['All tickets', 'My tickets', 'Assigned tickets'].includes(page)
               ? () => setPage('Submit a request')
               : ['Article management'].includes(page)
                 ? () => notify('New article draft created in this sample interface.')
-                : ['Customers', 'Users & roles'].includes(page)
+                : ['Users & roles'].includes(page)
                   ? () => notify('Use the form to add a sample record.')
                   : undefined
           }
@@ -141,9 +179,7 @@ export function WorkspacePage({
               ? 'New article'
               : page === 'Users & roles'
                 ? 'Create staff account'
-                : page === 'Customers'
-                  ? 'Add customer'
-                  : 'New request'
+                : 'New request'
           }
         />
       )}
@@ -151,6 +187,7 @@ export function WorkspacePage({
       {page === 'Dashboard' && (
         <DashboardPage
           role={role}
+          tickets={viewTickets}
           goTo={setPage}
           notify={notify}
           openTicket={onTicket}
@@ -171,19 +208,19 @@ export function WorkspacePage({
             />
             <MetricCard
               label="Open"
-              value="16"
+              value={String(openCount)}
               note="Across all queues"
               icon={Clock3}
             />
             <MetricCard
               label="At risk"
-              value="2"
+              value={String(atRiskCount)}
               note="Near response target"
               icon={Timer}
             />
             <MetricCard
               label="Breached"
-              value="4"
+              value={String(breachedCount)}
               note="Escalation required"
               icon={ArrowUpRight}
             />
@@ -217,38 +254,67 @@ export function WorkspacePage({
                   <option key={s}>{s}</option>
                 ))}
               </select>
-              <select className="select" aria-label="Filter by priority">
+              <select
+                className="select"
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value)}
+                aria-label="Filter by priority"
+              >
                 <option>All priorities</option>
                 {['Critical', 'High', 'Medium', 'Low'].map((s) => (
                   <option key={s}>{s}</option>
                 ))}
               </select>
             </div>
-            <TicketTable rows={rows} onSelect={onTicket} />
+            {ticketsLoading ? (
+              <div className="empty-state">Loading tickets…</div>
+            ) : (
+              <TicketTable rows={rows} onSelect={onTicket} />
+            )}
           </div>
         </>
       )}
 
-      {page.startsWith('Ticket ') && (
+      {page.startsWith('Ticket ') && viewTickets.length > 0 && (
         <TicketDetail
-          ticket={tickets.find((t) => t.id === page.slice(7)) || tickets[0]}
+          ticket={
+            viewTickets.find((t) => t.id === page.slice(7)) || viewTickets[0]
+          }
+          canEdit={role !== 'Customer'}
           notify={notify}
+          onUpdated={loadTickets}
         />
       )}
 
-      {page === 'Submit a request' && <RequestForm notify={notify} />}
-      {page === 'Email intake' && <EmailIntake notify={notify} />}
+      {page === 'Submit a request' && (
+        <RequestForm
+          notify={notify}
+          defaultName={userName}
+          defaultEmail={userEmail}
+          onCreated={async (ticketCode) => {
+            await loadTickets()
+            onTicket(ticketCode)
+          }}
+        />
+      )}
+      {page === 'Email intake' && (
+        <EmailIntake
+          notify={notify}
+          onCreated={async (ticketCode) => {
+            await loadTickets()
+            onTicket(ticketCode)
+          }}
+        />
+      )}
       {page === 'Reports' && <ReportsPage />}
       {page === 'Agent performance' && <AgentPerformance />}
       {page === 'Knowledge base' && (
-        <KnowledgeBase
-          query={query}
-          setQuery={setQuery}
-          onArticle={() => notify('Article opened in this interactive prototype.')}
-        />
+        <KnowledgeBase query={query} setQuery={setQuery} />
       )}
       {page === 'Article management' && <ArticleManagement notify={notify} />}
-      {page === 'Customers' && <CustomersPage />}
+      {page === 'Customers' && (
+        <CustomersPage notify={notify} isAdmin={isAdmin} />
+      )}
       {page === 'Users & roles' && <UsersPage notify={notify} />}
       {page === 'Priorities' && (
         <ConfigurationPage

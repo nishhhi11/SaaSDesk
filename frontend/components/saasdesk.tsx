@@ -17,7 +17,7 @@ interface SessionUser {
   fullName: string
   role: 'customer' | 'support_agent' | 'support_head' | 'admin'
   uiRole: SaaSRole
-  status: 'active' | 'suspended'
+  isActive: boolean
 }
 
 const AUTH_PAGES = ['Login', 'Create account', 'Forgot password', 'Reset password']
@@ -330,6 +330,9 @@ export default function SaaSDesk() {
             <WorkspacePage
               page={page}
               role={role}
+              userName={authUser.fullName}
+              userEmail={authUser.email}
+              isAdmin={authUser.role === 'admin'}
               setPage={goTo}
               notify={notify}
               onTicket={(id) => goTo(`Ticket ${id}`)}

@@ -1,3 +1,6 @@
+'use client'
+
+import { useEffect, useState } from 'react'
 import {
   ArrowRight,
   Building2,
@@ -9,28 +12,42 @@ import {
   Timer,
   UsersRound,
 } from 'lucide-react'
-import { tickets } from '@/lib/saasdesk-data'
+import type { SupportReport } from '@backend/services/reports'
+import type { DemoTicket } from '@/lib/saasdesk-data'
 import { MetricCard, PageHeading } from '@/components/shared/ui'
 import { TicketTable } from '@/components/tickets/ticket-table'
 import { ReportsCharts } from '@/components/dashboard/reports-charts'
 
 export function DashboardPage({
   role,
+  tickets,
   goTo,
   notify,
   openTicket,
 }: {
   role: string
+  tickets: DemoTicket[]
   goTo: (page: string) => void
   notify: (message: string) => void
   openTicket: (id: string) => void
 }) {
-  const scopedTickets =
-    role === 'Customer'
-      ? tickets.filter((ticket) => ticket.customer === 'Nadia Fischer')
-      : role === 'Support agent'
-        ? tickets.filter((ticket) => ticket.assignee === 'Priya Raman')
-        : tickets
+  const [report, setReport] = useState<SupportReport | null>(null)
+
+  useEffect(() => {
+    if (role === 'Customer') return
+    void (async () => {
+      const res = await fetch('/api/reports', { cache: 'no-store' })
+      if (res.ok) {
+        const data = (await res.json()) as { report: SupportReport }
+        setReport(data.report)
+      }
+    })()
+  }, [role])
+
+  const awaitingReplyCount = tickets.filter(
+    (t) => t.status !== 'Resolved',
+  ).length
+  const resolvedCount = tickets.filter((t) => t.status === 'Resolved').length
 
   return (
     <>
@@ -54,26 +71,26 @@ export function DashboardPage({
           <>
             <MetricCard
               label="My requests"
-              value={String(scopedTickets.length)}
+              value={String(tickets.length)}
               note="Submitted by your account"
               icon={Ticket}
             />
             <MetricCard
               label="Awaiting reply"
-              value="1"
+              value={String(awaitingReplyCount)}
               note="Your team is responding"
               icon={Clock3}
             />
             <MetricCard
               label="Resolved"
-              value="0"
-              note="No recently closed requests"
+              value={String(resolvedCount)}
+              note="Completed requests"
               icon={CheckCircle2}
             />
             <MetricCard
               label="First response target"
               value="2h"
-              note="Based on sample SLA settings"
+              note="Priority ticket SLA"
               icon={Timer}
             />
           </>
@@ -81,26 +98,26 @@ export function DashboardPage({
           <>
             <MetricCard
               label="Accounts"
-              value="16"
-              note="0 customer logins"
+              value={String(report?.summary.accountsCount ?? 0)}
+              note="Registered profiles"
               icon={UsersRound}
             />
             <MetricCard
               label="Customers"
-              value="11"
+              value={String(report?.summary.customersCount ?? 0)}
               note="Company records"
               icon={Building2}
             />
             <MetricCard
               label="Support agents"
-              value="14"
-              note="1 support head · 1 admin"
+              value={String(report?.summary.agentsCount ?? 0)}
+              note={`${report?.summary.supportHeadCount ?? 0} support head · ${report?.summary.adminCount ?? 0} admin`}
               icon={ShieldCheck}
             />
             <MetricCard
               label="Tickets"
-              value="25"
-              note="16 open · 4 breached"
+              value={String(report?.summary.totalTickets ?? tickets.length)}
+              note={`${report?.summary.openTickets ?? awaitingReplyCount} open · ${report?.summary.breached ?? 0} breached`}
               icon={Ticket}
             />
           </>
@@ -124,11 +141,14 @@ export function DashboardPage({
             {role === 'Customer' ? 'My tickets' : 'All tickets'} <ArrowRight size={13} />
           </button>
         </div>
-        <TicketTable rows={scopedTickets.slice(0, 5)} onSelect={openTicket} />
+        <TicketTable rows={tickets.slice(0, 5)} onSelect={openTicket} />
       </div>
 
       <div className="chart-grid">
-        <ReportsCharts />
+        <ReportsCharts
+          dailyVolume={report?.dailyVolume}
+          priorityCounts={report?.priorityCounts}
+        />
         <div className="panel">
           <div className="panel-head">
             <div className="panel-title">Automation integration</div>
@@ -146,20 +166,18 @@ export function DashboardPage({
             <div className="notice">
               <strong>Outbound webhook URL</strong>
               <br />
-              Configured · delivery events are recorded in the demonstration log.
+              Configured via <code>N8N_WEBHOOK_URL</code> · events logged in Supabase.
             </div>
             <div className="notice mt-2">
               <strong>Inbound API key</strong>
               <br />
-              Not configured — inbound endpoints return 503 until provided.
+              Secured via <code>N8N_INBOUND_SECRET</code> (503 until set).
             </div>
             <button
               className="button button-primary mt-3"
-              onClick={() =>
-                notify('This demonstration page does not make live API calls.')
-              }
+              onClick={() => goTo('Automation')}
             >
-              Send test event <Send size={13} />
+              Manage automation <Send size={13} />
             </button>
           </div>
         </div>

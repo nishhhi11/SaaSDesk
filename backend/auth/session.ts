@@ -11,7 +11,7 @@ export interface AuthenticatedUser {
   fullName: string
   role: UserRole
   uiRole: SaaSRole
-  status: 'active' | 'suspended'
+  isActive: boolean
   customerId: string | null
 }
 
@@ -29,7 +29,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
   const admin = createSupabaseAdminClient()
   const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('*')
+    .select('id, full_name, email, role, customer_id, is_active, created_at')
     .eq('id', user.id)
     .single<ProfileRow>()
 
@@ -43,7 +43,7 @@ export async function getAuthenticatedUser(): Promise<AuthenticatedUser | null> 
     fullName: profile.full_name,
     role: profile.role,
     uiRole: dbRoleToUiRole(profile.role),
-    status: profile.status,
+    isActive: profile.is_active !== false,
     customerId: profile.customer_id,
   }
 }
@@ -63,7 +63,7 @@ export async function requireRole(allowedRoles: UserRole[]): Promise<
     }
   }
 
-  if (user.status === 'suspended') {
+  if (!user.isActive) {
     return {
       response: NextResponse.json(
         { error: 'Your account is suspended.' },

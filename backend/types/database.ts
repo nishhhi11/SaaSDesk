@@ -1,27 +1,25 @@
 export type UserRole = 'customer' | 'support_agent' | 'support_head' | 'admin'
-export type UserStatus = 'active' | 'suspended'
 export type TicketPriority = 'Critical' | 'High' | 'Medium' | 'Low'
 export type TicketStatus =
   | 'New'
   | 'Open'
   | 'Assigned'
+  | 'In Progress'
   | 'In progress'
   | 'Pending customer'
   | 'Resolved'
   | 'Closed'
   | 'Reopened'
-export type TicketSource = 'web' | 'email'
 export type SlaState = 'On track' | 'At risk' | 'Breached' | 'Met'
-export type ArticleStatus = 'Draft' | 'Published'
 export type AutomationDeliveryStatus = 'Sent' | 'Skipped' | 'Failed'
 
+// Exact live Supabase table rows
 export interface CustomerRow {
   id: string
-  name: string
+  company_name: string
+  contact_name: string
   email: string
-  company: string
-  plan: string
-  status: string
+  phone: string | null
   created_at: string
 }
 
@@ -30,19 +28,17 @@ export interface ProfileRow {
   full_name: string
   email: string
   role: UserRole
-  status: UserStatus
   customer_id: string | null
+  is_active: boolean
   created_at: string
-  updated_at: string
 }
 
 export interface PriorityConfigRow {
   id: string
-  name: TicketPriority
+  priority: TicketPriority
   first_response_minutes: number
   resolution_minutes: number
-  description: string
-  updated_at: string
+  is_active: boolean
 }
 
 export interface TicketRow {
@@ -51,22 +47,14 @@ export interface TicketRow {
   subject: string
   description: string
   customer_id: string | null
-  customer_name: string
-  company: string
   created_by: string | null
   assigned_to: string | null
-  assignee_name: string
   priority: TicketPriority
   status: TicketStatus
-  source: TicketSource
-  external_message_id: string | null
-  sla_state: SlaState
-  sla_started_at: string
-  first_response_due_at: string
-  resolution_due_at: string
-  first_responded_at: string | null
+  first_response_at: string | null
   resolved_at: string | null
   closed_at: string | null
+  due_at: string | null
   created_at: string
   updated_at: string
 }
@@ -75,9 +63,7 @@ export interface TicketMessageRow {
   id: string
   ticket_id: string
   sender_id: string | null
-  sender_name: string
-  sender_role: string
-  body: string
+  message: string
   is_internal: boolean
   created_at: string
 }
@@ -85,33 +71,53 @@ export interface TicketMessageRow {
 export interface KbArticleRow {
   id: string
   title: string
-  category: string
-  description: string
   content: string
-  status: ArticleStatus
+  category: string
   author_id: string | null
-  author_name: string
-  views: number
+  is_published: boolean
   created_at: string
   updated_at: string
 }
 
-export interface AppSettingsRow {
-  id: number
-  daily_report_time: string
-  notifications_mode: string
-  sla_clock_mode: string
-  default_email_priority: TicketPriority
+export interface AppSettingRow {
+  id: string
+  setting_key: string
+  setting_value: unknown
   updated_at: string
 }
 
 export interface AutomationEventRow {
   id: string
   event_type: string
-  ticket_id: string | null
-  ticket_code: string | null
-  payload: Record<string, unknown>
-  delivery_status: AutomationDeliveryStatus
-  detail: string
-  created_at: string
+  reference_id: string | null
+  payload: Record<string, unknown> | null
+  status: string | null
+  idempotency_key: string | null
+  created_at: string | null
+}
+
+// Enriched API DTOs returned to frontend components
+export interface TicketView extends TicketRow {
+  customer_name: string
+  company: string
+  assignee_name: string
+  sla_state: SlaState
+  first_response_due_at: string
+  resolution_due_at: string
+}
+
+export interface TicketMessageView extends TicketMessageRow {
+  sender_name: string
+  sender_role: string
+}
+
+export interface KbArticleView extends KbArticleRow {
+  author_name: string
+}
+
+export interface AppSettingsView {
+  daily_report_time: string
+  notifications_mode: string
+  sla_clock_mode: string
+  default_email_priority: TicketPriority
 }
