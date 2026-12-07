@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react'
 import { agents } from '@/lib/saasdesk-data'
-import { ROLES } from '@/lib/types/saasdesk'
+import { ROLES } from '@/types/saasdesk'
 import { ActionButton } from '@/components/shared/ui'
 
 export function UsersPage({

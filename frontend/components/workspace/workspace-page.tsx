@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { ArrowUpRight, Clock3, Search, Ticket, Timer } from 'lucide-react'
+import { isPageAllowedForRole, type SaaSRole } from '@/types/saasdesk'
 import { tickets } from '@/lib/saasdesk-data'
 import { MetricCard, PageHeading } from '@/components/shared/ui'
 import { DashboardPage } from '@/components/dashboard/dashboard-page'
@@ -18,7 +19,6 @@ import { UsersPage } from '@/components/admin/users-page'
 import { ConfigurationPage } from '@/components/admin/configuration-page'
 import { SettingsPage } from '@/components/admin/settings-page'
 import { AutomationPage } from '@/components/admin/automation-page'
-import { AuthPage } from '@/components/auth/auth-page'
 
 const pageDescription: Record<string, string> = {
   'All tickets':
@@ -61,13 +61,34 @@ export function WorkspacePage({
   onTicket,
 }: {
   page: string
-  role: string
+  role: SaaSRole
   setPage: (page: string) => void
   notify: (message: string) => void
   onTicket: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('All statuses')
+
+  if (!isPageAllowedForRole(page, role)) {
+    return (
+      <div className="panel">
+        <div className="panel-head">
+          <span className="panel-title">Access denied</span>
+        </div>
+        <div className="panel-body">
+          <div className="notice">
+            Your role ({role}) does not have permission to view <strong>{page}</strong>.
+          </div>
+          <button
+            className="button button-primary mt-3"
+            onClick={() => setPage('Dashboard')}
+          >
+            Return to dashboard
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const roleTickets =
     role === 'Customer'
@@ -247,9 +268,6 @@ export function WorkspacePage({
       )}
       {page === 'App settings' && <SettingsPage notify={notify} />}
       {page === 'Automation' && <AutomationPage notify={notify} />}
-      {['Login', 'Create account', 'Forgot password', 'Reset password'].includes(
-        page,
-      ) && <AuthPage page={page} setPage={setPage} notify={notify} />}
     </>
   )
 }
