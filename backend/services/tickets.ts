@@ -1,9 +1,11 @@
 import { createSupabaseAdminClient } from '@backend/supabase/admin'
 import type { AuthenticatedUser } from '@backend/auth/session'
-import { emitN8nEvent } from '@backend/services/n8n'
+import { emitN8nEvent, logAutomationEvent } from '@backend/services/n8n'
 import {
+  addSlaMinutes,
   computeTicketSlaDetails,
   DEFAULT_SLA_MINUTES,
+  getAppSettings,
   getPriorityConfigs,
 } from '@backend/services/sla'
 import type {
@@ -44,22 +46,29 @@ async function nextTicketCode(): Promise<string> {
 async function computeDueAt(
   priority: TicketPriority,
   startIso?: string,
+  slaClockMode?: string,
 ): Promise<string> {
-  const configs = await getPriorityConfigs()
+  const [configs, mode] = await Promise.all([
+    getPriorityConfigs(),
+    slaClockMode
+      ? Promise.resolve(slaClockMode)
+      : getAppSettings().then((s) => s.sla_clock_mode),
+  ])
   const cfg = configs.find((c) => c.priority === priority)
   const mins = cfg?.first_response_minutes ?? DEFAULT_SLA_MINUTES[priority].firstResponse
-  const baseMs = startIso ? new Date(startIso).getTime() : Date.now()
-  return new Date(baseMs + mins * 60_000).toISOString()
+  const baseDate = startIso ? new Date(startIso) : new Date()
+  return addSlaMinutes(baseDate, mins, mode).toISOString()
 }
 
 async function enrichTickets(rows: TicketRow[]): Promise<TicketView[]> {
   if (rows.length === 0) return []
   const admin = createSupabaseAdminClient()
 
-  const [customersRes, profilesRes, configs] = await Promise.all([
+  const [customersRes, profilesRes, configs, settings] = await Promise.all([
     admin.from('customers').select('id, company_name, contact_name, email'),
     admin.from('profiles').select('id, full_name, role'),
     getPriorityConfigs(),
+    getAppSettings(),
   ])
 
   const customerMap = new Map<string, Pick<CustomerRow, 'id' | 'company_name' | 'contact_name' | 'email'>>()
@@ -80,7 +89,7 @@ async function enrichTickets(rows: TicketRow[]): Promise<TicketView[]> {
     const customer = t.customer_id ? customerMap.get(t.customer_id) : undefined
     const creator = t.created_by ? profileMap.get(t.created_by) : undefined
     const assignee = t.assigned_to ? profileMap.get(t.assigned_to) : undefined
-    const sla = computeTicketSlaDetails(t, configMap, now)
+    const sla = computeTicketSlaDetails(t, configMap, now, settings.sla_clock_mode)
 
     return {
       ...t,
@@ -90,6 +99,8 @@ async function enrichTickets(rows: TicketRow[]): Promise<TicketView[]> {
       sla_state: sla.sla_state,
       first_response_due_at: sla.first_response_due_at,
       resolution_due_at: sla.resolution_due_at,
+      first_response_met: sla.first_response_met,
+      resolution_met: sla.resolution_met,
     }
   })
 }
@@ -181,7 +192,7 @@ export async function createWebTicket(
 }
 
 export async function createTicketFromEmail(
-  user: AuthenticatedUser,
+  user: AuthenticatedUser | null | undefined,
   input: EmailIntakeInput,
 ): Promise<{ ticket?: TicketView; duplicate?: TicketRow }> {
   const admin = createSupabaseAdminClient()
@@ -201,19 +212,35 @@ export async function createTicketFromEmail(
         .maybeSingle<TicketRow>()
 
       if (existingTicket) {
+        await logAutomationEvent({
+          eventType: 'email.intake.duplicate',
+          referenceId: existingTicket.id,
+          ticketCode: existingTicket.ticket_code,
+          status: 'Skipped',
+          detail: `Duplicate inbound email suppressed for message ID ${input.externalMessageId}.`,
+          payload: {
+            from_email: input.fromEmail,
+            external_message_id: input.externalMessageId,
+          },
+        }).catch(() => undefined)
         return { duplicate: existingTicket }
       }
     }
   }
 
-  const { data: customer } = await admin
-    .from('customers')
-    .select('id, company_name, contact_name')
-    .ilike('email', input.fromEmail)
-    .maybeSingle<Pick<CustomerRow, 'id' | 'company_name' | 'contact_name'>>()
+  const [customerRes, settings] = await Promise.all([
+    admin
+      .from('customers')
+      .select('id, company_name, contact_name')
+      .ilike('email', input.fromEmail)
+      .maybeSingle<Pick<CustomerRow, 'id' | 'company_name' | 'contact_name'>>(),
+    getAppSettings(),
+  ])
+  const customer = customerRes.data
+  const resolvedPriority = input.priority ?? settings.default_email_priority
 
   const ticketCode = await nextTicketCode()
-  const dueAt = await computeDueAt(input.priority)
+  const dueAt = await computeDueAt(resolvedPriority, undefined, settings.sla_clock_mode)
 
   const { data: ticket, error } = await admin
     .from('tickets')
@@ -222,8 +249,8 @@ export async function createTicketFromEmail(
       subject: input.subject,
       description: input.body,
       customer_id: customer?.id ?? null,
-      created_by: user.id,
-      priority: input.priority,
+      created_by: user?.id ?? null,
+      priority: resolvedPriority,
       status: 'New',
       due_at: dueAt,
     })
@@ -231,7 +258,18 @@ export async function createTicketFromEmail(
     .single<TicketRow>()
 
   if (error || !ticket) {
-    throw new Error(error?.message || 'Failed to convert email to ticket.')
+    const errMsg = error?.message || 'Failed to convert email to ticket.'
+    await logAutomationEvent({
+      eventType: 'email.intake.failed',
+      status: 'Failed',
+      detail: errMsg,
+      payload: {
+        from_email: input.fromEmail,
+        subject: input.subject,
+        external_message_id: input.externalMessageId ?? null,
+      },
+    }).catch(() => undefined)
+    throw new Error(errMsg)
   }
 
   await admin.from('ticket_messages').insert({
@@ -251,6 +289,7 @@ export async function createTicketFromEmail(
         ticket_code: ticket.ticket_code,
         from_email: input.fromEmail,
         external_message_id: input.externalMessageId,
+        detail: `Email converted to ${ticket.ticket_code}.`,
       },
     })
   }

@@ -14,6 +14,7 @@ export function KnowledgeBase({
 }) {
   const [articles, setArticles] = useState<KbArticleView[]>([])
   const [loading, setLoading] = useState(true)
+  const [selectedCategory, setSelectedCategory] = useState('All topics')
   const [activeArticle, setActiveArticle] = useState<KbArticleView | null>(null)
 
   useEffect(() => {
@@ -31,11 +32,15 @@ export function KnowledgeBase({
     })()
   }, [])
 
-  const list = articles.filter((a) =>
-    `${a.title} ${a.category} ${a.content}`
+  const list = articles.filter((a) => {
+    const matchesCategory =
+      selectedCategory === 'All topics' ||
+      a.category.toLowerCase() === selectedCategory.toLowerCase()
+    const matchesQuery = `${a.title} ${a.category} ${a.content}`
       .toLowerCase()
-      .includes(query.toLowerCase()),
-  )
+      .includes(query.toLowerCase())
+    return matchesCategory && matchesQuery
+  })
 
   return (
     <>
@@ -69,11 +74,11 @@ export function KnowledgeBase({
           'Technical issues',
           'Login problems',
           'General support',
-        ].map((s, i) => (
+        ].map((s) => (
           <button
-            className={`pill ${i === 0 ? 'pill-blue' : ''}`}
+            className={`pill ${selectedCategory === s ? 'pill-blue' : ''}`}
             key={s}
-            onClick={() => setQuery(i ? s : '')}
+            onClick={() => setSelectedCategory(s)}
           >
             {s}
           </button>

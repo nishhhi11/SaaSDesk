@@ -12,23 +12,90 @@ export const DEFAULT_SLA_MINUTES: Record<
   TicketPriority,
   { firstResponse: number; resolution: number }
 > = {
-  Critical: { firstResponse: 120, resolution: 240 },
-  High: { firstResponse: 120, resolution: 480 },
-  Medium: { firstResponse: 240, resolution: 1440 },
-  Low: { firstResponse: 480, resolution: 2880 },
+  Critical: { firstResponse: 120, resolution: 480 },
+  High: { firstResponse: 120, resolution: 1440 },
+  Medium: { firstResponse: 240, resolution: 2880 },
+  Low: { firstResponse: 480, resolution: 4320 },
+}
+
+const BUSINESS_START_HOUR_UTC = 9
+const BUSINESS_END_HOUR_UTC = 18
+
+function snapToBusinessStart(date: Date): Date {
+  const d = new Date(date.getTime())
+  // Normalize seconds/ms only when jumping forward to next open window
+  while (true) {
+    const day = d.getUTCDay()
+    if (day === 0 || day === 6) {
+      d.setUTCDate(d.getUTCDate() + (day === 6 ? 2 : 1))
+      d.setUTCHours(BUSINESS_START_HOUR_UTC, 0, 0, 0)
+      continue
+    }
+    const hour = d.getUTCHours()
+    if (hour < BUSINESS_START_HOUR_UTC) {
+      d.setUTCHours(BUSINESS_START_HOUR_UTC, 0, 0, 0)
+      continue
+    }
+    if (hour >= BUSINESS_END_HOUR_UTC) {
+      d.setUTCDate(d.getUTCDate() + 1)
+      d.setUTCHours(BUSINESS_START_HOUR_UTC, 0, 0, 0)
+      continue
+    }
+    return d
+  }
+}
+
+export function addSlaMinutes(
+  startDate: Date,
+  minutes: number,
+  slaClockMode: string = 'Calendar time',
+): Date {
+  if (slaClockMode !== 'Business hours') {
+    return new Date(startDate.getTime() + minutes * 60_000)
+  }
+
+  let remainingMs = Math.max(0, minutes) * 60_000
+  let cursor = snapToBusinessStart(startDate)
+
+  while (remainingMs > 0) {
+    const endOfBusinessDay = new Date(cursor.getTime())
+    endOfBusinessDay.setUTCHours(BUSINESS_END_HOUR_UTC, 0, 0, 0)
+    const availableTodayMs = Math.max(0, endOfBusinessDay.getTime() - cursor.getTime())
+
+    if (remainingMs <= availableTodayMs) {
+      return new Date(cursor.getTime() + remainingMs)
+    }
+
+    remainingMs -= availableTodayMs
+    const nextDay = new Date(endOfBusinessDay.getTime())
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1)
+    nextDay.setUTCHours(BUSINESS_START_HOUR_UTC, 0, 0, 0)
+    cursor = snapToBusinessStart(nextDay)
+  }
+
+  return cursor
 }
 
 export function computeTicketSlaDetails(
   ticket: Pick<
     TicketRow,
-    'priority' | 'created_at' | 'due_at' | 'first_response_at' | 'resolved_at'
+    | 'priority'
+    | 'status'
+    | 'created_at'
+    | 'updated_at'
+    | 'due_at'
+    | 'first_response_at'
+    | 'resolved_at'
   >,
   configMap?: Map<TicketPriority, PriorityConfigRow>,
   now: Date = new Date(),
+  slaClockMode: string = 'Calendar time',
 ): {
   sla_state: SlaState
   first_response_due_at: string
   resolution_due_at: string
+  first_response_met: boolean | null
+  resolution_met: boolean | null
 } {
   const cfg = configMap?.get(ticket.priority)
   const mins = cfg
@@ -38,37 +105,69 @@ export function computeTicketSlaDetails(
       }
     : DEFAULT_SLA_MINUTES[ticket.priority]
 
-  const startMs = new Date(ticket.created_at).getTime()
-  const firstDueMs = ticket.due_at
-    ? new Date(ticket.due_at).getTime()
-    : startMs + mins.firstResponse * 60_000
-  const resDueMs = startMs + mins.resolution * 60_000
-  const targetWindowMs = Math.max(1, firstDueMs - startMs)
+  const startDate = new Date(ticket.created_at)
+  const startMs = startDate.getTime()
+  const computedFirstDueMs = addSlaMinutes(
+    startDate,
+    mins.firstResponse,
+    slaClockMode,
+  ).getTime()
+  const firstDueMs =
+    slaClockMode === 'Business hours'
+      ? computedFirstDueMs
+      : ticket.due_at
+        ? new Date(ticket.due_at).getTime()
+        : computedFirstDueMs
+  const resDueMs = addSlaMinutes(
+    startDate,
+    mins.resolution,
+    slaClockMode,
+  ).getTime()
+  const firstWindowMs = Math.max(1, firstDueMs - startMs)
+  const resWindowMs = Math.max(1, resDueMs - startMs)
+  const nowMs = now.getTime()
+
+  const isClosedOrResolved =
+    ticket.status === 'Resolved' || ticket.status === 'Closed'
+  const effectiveResolvedAt =
+    ticket.resolved_at ?? (isClosedOrResolved ? ticket.updated_at : null)
+
+  let first_response_met: boolean | null = null
+  if (ticket.first_response_at) {
+    first_response_met =
+      new Date(ticket.first_response_at).getTime() <= firstDueMs
+  } else if (effectiveResolvedAt) {
+    first_response_met = new Date(effectiveResolvedAt).getTime() <= firstDueMs
+  } else if (nowMs > firstDueMs) {
+    first_response_met = false
+  }
+
+  let resolution_met: boolean | null = null
+  if (effectiveResolvedAt) {
+    resolution_met = new Date(effectiveResolvedAt).getTime() <= resDueMs
+  } else if (nowMs > resDueMs) {
+    resolution_met = false
+  }
 
   let sla_state: SlaState = 'On track'
-  if (ticket.first_response_at) {
-    const respondedMs = new Date(ticket.first_response_at).getTime()
-    if (respondedMs > firstDueMs) {
-      sla_state = 'Breached'
-    } else if (ticket.resolved_at) {
-      sla_state =
-        new Date(ticket.resolved_at).getTime() <= resDueMs ? 'Met' : 'Breached'
-    } else {
-      sla_state = 'Met'
-    }
-  } else {
-    const nowMs = now.getTime()
-    if (nowMs > firstDueMs) {
-      sla_state = 'Breached'
-    } else if (firstDueMs - nowMs <= targetWindowMs * 0.25) {
+  if (first_response_met === false || resolution_met === false) {
+    sla_state = 'Breached'
+  } else if (effectiveResolvedAt) {
+    sla_state = 'Met'
+  } else if (!ticket.first_response_at) {
+    if (firstDueMs - nowMs <= firstWindowMs * 0.25) {
       sla_state = 'At risk'
     }
+  } else if (resDueMs - nowMs <= resWindowMs * 0.25) {
+    sla_state = 'At risk'
   }
 
   return {
     sla_state,
     first_response_due_at: new Date(firstDueMs).toISOString(),
     resolution_due_at: new Date(resDueMs).toISOString(),
+    first_response_met,
+    resolution_met,
   }
 }
 

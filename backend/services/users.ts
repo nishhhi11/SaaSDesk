@@ -37,3 +37,46 @@ export async function updateUserProfile(
 
   return data
 }
+
+export async function createUserAccount(input: {
+  full_name: string
+  email: string
+  password: string
+  role: UserRole
+}): Promise<ProfileRow> {
+  const admin = createSupabaseAdminClient()
+  const email = input.email.trim().toLowerCase()
+  const fullName = input.full_name.trim()
+
+  const { data: created, error: authErr } = await admin.auth.admin.createUser({
+    email,
+    password: input.password,
+    email_confirm: true,
+    user_metadata: { full_name: fullName },
+  })
+
+  if (authErr || !created.user) {
+    throw new Error(authErr?.message || 'Failed to create user account.')
+  }
+
+  const { data: profile, error: profErr } = await admin
+    .from('profiles')
+    .upsert(
+      {
+        id: created.user.id,
+        full_name: fullName,
+        email,
+        role: input.role,
+        is_active: true,
+      },
+      { onConflict: 'id' },
+    )
+    .select('id, full_name, email, role, customer_id, is_active, created_at')
+    .single<ProfileRow>()
+
+  if (profErr || !profile) {
+    throw new Error(profErr?.message || 'Account created but profile update failed.')
+  }
+
+  return profile
+}

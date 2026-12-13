@@ -96,7 +96,7 @@ export function LandingPage({
           >
             Sign in
           </button>
-          <ActionButton onClick={() => openWorkspace('Dashboard')}>
+          <ActionButton onClick={() => openWorkspace('Create account')}>
             Create account
           </ActionButton>
         </div>

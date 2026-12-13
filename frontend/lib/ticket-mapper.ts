@@ -14,13 +14,7 @@ export function formatRelativeTime(isoDate: string): string {
 
 export function mapTicketRowToView(row: TicketView): DemoTicket {
   const normalizedStatus =
-    row.status === 'New' || row.status === 'Reopened'
-      ? 'Open'
-      : row.status === 'Closed'
-        ? 'Resolved'
-        : row.status === 'In Progress'
-          ? 'In progress'
-          : row.status
+    row.status === 'In progress' ? 'In Progress' : row.status
 
   return {
     id: row.ticket_code,

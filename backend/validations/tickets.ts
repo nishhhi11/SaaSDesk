@@ -14,9 +14,11 @@ export interface EmailIntakeInput {
   fromEmail: string
   subject: string
   body: string
-  priority: TicketPriority
+  priority?: TicketPriority
   externalMessageId?: string
 }
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function validateCreateTicketInput(
   raw: unknown,
@@ -69,17 +71,22 @@ export function validateEmailIntakeInput(
     typeof body.fromEmail === 'string' ? body.fromEmail.trim().toLowerCase() : ''
   const subject = typeof body.subject === 'string' ? body.subject.trim() : ''
   const emailBody = typeof body.body === 'string' ? body.body.trim() : ''
-  const priority =
-    typeof body.priority === 'string' &&
-    VALID_PRIORITIES.includes(body.priority as TicketPriority)
-      ? (body.priority as TicketPriority)
-      : 'Medium'
+  let priority: TicketPriority | undefined
+  if (body.priority !== undefined && body.priority !== '') {
+    if (
+      typeof body.priority !== 'string' ||
+      !VALID_PRIORITIES.includes(body.priority as TicketPriority)
+    ) {
+      return { error: 'Invalid priority value.' }
+    }
+    priority = body.priority as TicketPriority
+  }
   const externalMessageId =
     typeof body.externalMessageId === 'string' && body.externalMessageId.trim()
       ? body.externalMessageId.trim()
       : undefined
 
-  if (!fromEmail || !fromEmail.includes('@')) {
+  if (!fromEmail || !EMAIL_RE.test(fromEmail)) {
     return { error: 'A valid sender email address is required.' }
   }
   if (subject.length < 3) {

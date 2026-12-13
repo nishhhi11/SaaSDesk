@@ -1,6 +1,10 @@
 import { createSupabaseAdminClient } from '@backend/supabase/admin'
 import { emitN8nEvent } from '@backend/services/n8n'
-import type { SlaState, TicketPriority } from '@backend/types/database'
+import {
+  computeTicketSlaDetails,
+  getAppSettings,
+} from '@backend/services/sla'
+import type { SlaState, TicketPriority, TicketRow } from '@backend/types/database'
 
 interface LiveTicket {
   id: string
@@ -105,11 +109,11 @@ export async function assignTicketAtomically(input: {
 
   const loadMap = new Map<string, number>()
   activeAgents.forEach((a) => loadMap.set(a.id, 0))
-  ;(openTickets ?? []).forEach((t: { assigned_to: string | null }) => {
-    if (t.assigned_to && loadMap.has(t.assigned_to)) {
-      loadMap.set(t.assigned_to, (loadMap.get(t.assigned_to) ?? 0) + 1)
-    }
-  })
+    ; (openTickets ?? []).forEach((t: { assigned_to: string | null }) => {
+      if (t.assigned_to && loadMap.has(t.assigned_to)) {
+        loadMap.set(t.assigned_to, (loadMap.get(t.assigned_to) ?? 0) + 1)
+      }
+    })
 
   let selectedAgent: LiveProfile | undefined
   if (input.assignedTo) {
@@ -188,21 +192,22 @@ export async function runSlaScanForN8n(options: { dryRun?: boolean } = {}) {
   const dryRun = Boolean(options.dryRun)
   const now = new Date()
 
-  const [cfgRes, ticketsRes] = await Promise.all([
+  const [cfgRes, ticketsRes, settings] = await Promise.all([
     admin.from('priority_configs').select('*').eq('is_active', true),
     admin
       .from('tickets')
       .select('*')
       .not('status', 'in', '("Resolved","Closed")'),
+    getAppSettings(),
   ])
 
   if (cfgRes.error) throw new Error(cfgRes.error.message)
   if (ticketsRes.error) throw new Error(ticketsRes.error.message)
 
   const configs = new Map<TicketPriority, LivePriorityConfig>()
-  ;((cfgRes.data ?? []) as LivePriorityConfig[]).forEach((c) => {
-    configs.set(c.priority, c)
-  })
+    ; ((cfgRes.data ?? []) as LivePriorityConfig[]).forEach((c) => {
+      configs.set(c.priority, c)
+    })
 
   const openTickets = (ticketsRes.data ?? []) as LiveTicket[]
   const atRisk: Array<{
@@ -212,29 +217,19 @@ export async function runSlaScanForN8n(options: { dryRun?: boolean } = {}) {
     status: string
     sla_state: SlaState
     due_at: string
+    resolution_due_at: string
     notification_sent: boolean
   }> = []
   const breached: typeof atRisk = []
 
   for (const t of openTickets) {
-    const cfg = configs.get(t.priority)
-    const targetMins =
-      cfg?.first_response_minutes ?? DEFAULT_FIRST_RESPONSE_MINUTES[t.priority]
-    const createdMs = new Date(t.created_at).getTime()
-    const dueMs = t.due_at
-      ? new Date(t.due_at).getTime()
-      : createdMs + targetMins * 60_000
-    const targetWindowMs = Math.max(1, targetMins * 60_000)
-
-    let slaState: SlaState = 'On track'
-    if (t.first_response_at) {
-      const respMs = new Date(t.first_response_at).getTime()
-      slaState = respMs <= dueMs ? 'Met' : 'Breached'
-    } else if (now.getTime() > dueMs) {
-      slaState = 'Breached'
-    } else if (dueMs - now.getTime() <= targetWindowMs * 0.25) {
-      slaState = 'At risk'
-    }
+    const sla = computeTicketSlaDetails(
+      t as unknown as TicketRow,
+      configs,
+      now,
+      settings.sla_clock_mode,
+    )
+    const slaState = sla.sla_state
 
     if (slaState === 'At risk' || slaState === 'Breached') {
       const eventType =
@@ -251,7 +246,8 @@ export async function runSlaScanForN8n(options: { dryRun?: boolean } = {}) {
           priority: t.priority,
           status: t.status,
           sla_state: slaState,
-          due_at: new Date(dueMs).toISOString(),
+          due_at: sla.first_response_due_at,
+          resolution_due_at: sla.resolution_due_at,
           development_mode_only: process.env.NODE_ENV !== 'production',
         },
       })
@@ -262,7 +258,8 @@ export async function runSlaScanForN8n(options: { dryRun?: boolean } = {}) {
         priority: t.priority,
         status: t.status,
         sla_state: slaState,
-        due_at: new Date(dueMs).toISOString(),
+        due_at: sla.first_response_due_at,
+        resolution_due_at: sla.resolution_due_at,
         notification_sent: !emitRes.duplicate && emitRes.deliveryStatus === 'Sent',
       }
 
@@ -290,10 +287,11 @@ export async function generateDailyReportForN8n(options: {
   const now = new Date()
   const sinceIso = new Date(now.getTime() - days * 86_400_000).toISOString()
 
-  const [ticketsRes, cfgRes, profilesRes] = await Promise.all([
+  const [ticketsRes, cfgRes, profilesRes, settings] = await Promise.all([
     admin.from('tickets').select('*'),
     admin.from('priority_configs').select('*').eq('is_active', true),
     admin.from('profiles').select('id, full_name, email, role, is_active, created_at'),
+    getAppSettings(),
   ])
 
   if (ticketsRes.error) throw new Error(ticketsRes.error.message)
@@ -302,9 +300,9 @@ export async function generateDailyReportForN8n(options: {
 
   const tickets = (ticketsRes.data ?? []) as LiveTicket[]
   const configs = new Map<TicketPriority, LivePriorityConfig>()
-  ;((cfgRes.data ?? []) as LivePriorityConfig[]).forEach((c) => {
-    configs.set(c.priority, c)
-  })
+    ; ((cfgRes.data ?? []) as LivePriorityConfig[]).forEach((c) => {
+      configs.set(c.priority, c)
+    })
   const agents = ((profilesRes.data ?? []) as LiveProfile[]).filter(
     (p) => p.role === 'support_agent' && p.is_active,
   )
@@ -318,42 +316,46 @@ export async function generateDailyReportForN8n(options: {
   )
   const unassignedOpen = openTickets.filter((t) => t.assigned_to === null).length
 
-  const atRiskTickets = openTickets.filter((t) => {
-    const mins =
-      configs.get(t.priority)?.first_response_minutes ??
-      DEFAULT_FIRST_RESPONSE_MINUTES[t.priority]
-    const createdMs = new Date(t.created_at).getTime()
-    const dueMs = t.due_at
-      ? new Date(t.due_at).getTime()
-      : createdMs + mins * 60_000
-    const windowMs = Math.max(1, mins * 60_000)
-    return (
-      !t.first_response_at &&
-      now.getTime() <= dueMs &&
-      dueMs - now.getTime() <= windowMs * 0.25
-    )
-  }).length
-
+  let atRiskTickets = 0
   let metCount = 0
   let breachedCount = 0
+  let priorityFirstResponseMet = 0
+  let priorityFirstResponseEligible = 0
+  let resolutionWithinSlaCount = 0
+  let resolutionEligibleCount = 0
   const firstResponseMins: number[] = []
   const resolutionMins: number[] = []
 
   for (const t of tickets) {
-    const mins =
-      configs.get(t.priority)?.first_response_minutes ??
-      DEFAULT_FIRST_RESPONSE_MINUTES[t.priority]
+    const sla = computeTicketSlaDetails(
+      t as unknown as TicketRow,
+      configs,
+      now,
+      settings.sla_clock_mode,
+    )
+    const isClosedOrResolved = t.status === 'Resolved' || t.status === 'Closed'
+    if (!isClosedOrResolved && sla.sla_state === 'At risk') {
+      atRiskTickets++
+    }
+    if (sla.sla_state === 'Met') metCount++
+    else if (sla.sla_state === 'Breached') breachedCount++
+
+    if (t.priority === 'Critical' || t.priority === 'High') {
+      if (sla.first_response_met !== null) {
+        priorityFirstResponseEligible++
+        if (sla.first_response_met) priorityFirstResponseMet++
+      }
+    }
+    if (sla.resolution_met !== null) {
+      resolutionEligibleCount++
+      if (sla.resolution_met) resolutionWithinSlaCount++
+    }
+
     const createdMs = new Date(t.created_at).getTime()
-    const dueMs = t.due_at
-      ? new Date(t.due_at).getTime()
-      : createdMs + mins * 60_000
     if (t.first_response_at) {
-      const respMs = new Date(t.first_response_at).getTime()
-      firstResponseMins.push(Math.max(0, (respMs - createdMs) / 60_000))
-      if (respMs <= dueMs) metCount++
-      else breachedCount++
-    } else if (now.getTime() > dueMs) {
-      breachedCount++
+      firstResponseMins.push(
+        Math.max(0, (new Date(t.first_response_at).getTime() - createdMs) / 60_000),
+      )
     }
     if (t.resolved_at) {
       resolutionMins.push(
@@ -365,19 +367,29 @@ export async function generateDailyReportForN8n(options: {
   const eligibleCount = metCount + breachedCount
   const slaCompliancePercent =
     eligibleCount > 0 ? Number(((metCount / eligibleCount) * 100).toFixed(1)) : null
+  const priorityFirstResponsePct =
+    priorityFirstResponseEligible > 0
+      ? Number(
+        ((priorityFirstResponseMet / priorityFirstResponseEligible) * 100).toFixed(1),
+      )
+      : 100
+  const resolutionCompliancePct =
+    resolutionEligibleCount > 0
+      ? Number(((resolutionWithinSlaCount / resolutionEligibleCount) * 100).toFixed(1))
+      : 100
 
   const avgFirstResponseMinutes =
     firstResponseMins.length > 0
       ? Math.round(
-          firstResponseMins.reduce((a, b) => a + b, 0) / firstResponseMins.length,
-        )
+        firstResponseMins.reduce((a, b) => a + b, 0) / firstResponseMins.length,
+      )
       : null
 
   const avgResolutionMinutes =
     resolutionMins.length > 0
       ? Math.round(
-          resolutionMins.reduce((a, b) => a + b, 0) / resolutionMins.length,
-        )
+        resolutionMins.reduce((a, b) => a + b, 0) / resolutionMins.length,
+      )
       : null
 
   const report = {
@@ -387,6 +399,7 @@ export async function generateDailyReportForN8n(options: {
       days,
     },
     date: now.toISOString().slice(0, 10),
+    sla_clock_mode: settings.sla_clock_mode,
     total_tickets: tickets.length,
     created_in_period: periodTickets.length,
     open_tickets: openTickets.length,
@@ -398,6 +411,8 @@ export async function generateDailyReportForN8n(options: {
     sla_breached: breachedCount,
     sla_compliance_percent: slaCompliancePercent,
     sla_compliance_pct: slaCompliancePercent ?? 100,
+    priority_first_response_pct: priorityFirstResponsePct,
+    resolution_compliance_pct: resolutionCompliancePct,
     priority_distribution: {
       Critical: tickets.filter((t) => t.priority === 'Critical').length,
       High: tickets.filter((t) => t.priority === 'High').length,
@@ -443,13 +458,13 @@ export async function getAssignmentCandidates() {
   if (openRes.error) throw new Error(openRes.error.message)
 
   const loadMap = new Map<string, number>()
-  ;((openRes.data ?? []) as Array<{ assigned_to: string | null }>).forEach(
-    (t) => {
-      if (t.assigned_to) {
-        loadMap.set(t.assigned_to, (loadMap.get(t.assigned_to) ?? 0) + 1)
-      }
-    },
-  )
+    ; ((openRes.data ?? []) as Array<{ assigned_to: string | null }>).forEach(
+      (t) => {
+        if (t.assigned_to) {
+          loadMap.set(t.assigned_to, (loadMap.get(t.assigned_to) ?? 0) + 1)
+        }
+      },
+    )
 
   return ((agentsRes.data ?? []) as LiveProfile[])
     .map((a) => ({

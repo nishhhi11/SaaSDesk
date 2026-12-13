@@ -1,0 +1,109 @@
+{
+  "name": "SaaSDesk Email-to-Ticket, Auto-Assignment & SLA Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "saasdesk-inbound-email",
+        "responseMode": "onReceived"
+      },
+      "id": "email-trigger",
+      "name": "Inbound Support Email Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAASDESK_BASE_URL + '/api/n8n/email-intake' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-secret",
+              "value": "={{ $env.N8N_INBOUND_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { fromEmail: $json.fromEmail, subject: $json.subject, body: $json.body, priority: $json.priority, externalMessageId: $json.messageId } }}"
+      },
+      "id": "convert-email",
+      "name": "Convert Email to SaaSDesk Ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [480, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAASDESK_BASE_URL + '/api/n8n/assign' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-secret",
+              "value": "={{ $env.N8N_INBOUND_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { ticketId: $json.ticket.id, onlyIfUnassigned: true } }}"
+      },
+      "id": "auto-assign",
+      "name": "Assign Least-Loaded Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [720, 200]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      },
+      "id": "sla-cron",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SAASDESK_BASE_URL + '/api/n8n/sla-scan' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-n8n-secret",
+              "value": "={{ $env.N8N_INBOUND_SECRET }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"dryRun\": false }"
+      },
+      "id": "sla-scan",
+      "name": "Scan SLA At-Risk & Breaches",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [480, 420]
+    }
+  ],
+  "connections": {
+    "Inbound Support Email Webhook": {
+      "main": [[{ "node": "Convert Email to SaaSDesk Ticket", "type": "main", "index": 0 }]]
+    },
+    "Convert Email to SaaSDesk Ticket": {
+      "main": [[{ "node": "Assign Least-Loaded Agent", "type": "main", "index": 0 }]]
+    },
+    "Every 5 Minutes": {
+      "main": [[{ "node": "Scan SLA At-Risk & Breaches", "type": "main", "index": 0 }]]
+    }
+  }
+}

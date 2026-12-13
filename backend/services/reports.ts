@@ -1,5 +1,9 @@
 import { createSupabaseAdminClient } from '@backend/supabase/admin'
-import { computeTicketSlaDetails, getPriorityConfigs } from '@backend/services/sla'
+import {
+  computeTicketSlaDetails,
+  getAppSettings,
+  getPriorityConfigs,
+} from '@backend/services/sla'
 import type {
   PriorityConfigRow,
   ProfileRow,
@@ -23,7 +27,9 @@ export interface AgentPerformanceMetric {
 }
 
 export interface SupportReport {
+  days: number
   periodLabel: string
+  slaClockMode: string
   summary: {
     totalTickets: number
     openTickets: number
@@ -34,6 +40,12 @@ export interface SupportReport {
     metCount: number
     eligibleCount: number
     slaCompliancePct: number
+    priorityFirstResponseMet: number
+    priorityFirstResponseEligible: number
+    priorityFirstResponsePct: number
+    resolutionWithinSlaCount: number
+    resolutionEligibleCount: number
+    resolutionCompliancePct: number
     avgFirstResponseLabel: string
     avgResolutionLabel: string
     accountsCount: number
@@ -57,16 +69,19 @@ function formatDurationMinutes(minutes: number | null): string {
 }
 
 export async function getSupportReport(days = 14): Promise<SupportReport> {
+  const safeDays = Math.min(90, Math.max(1, Math.round(days)))
   const admin = createSupabaseAdminClient()
 
-  const [ticketsRes, customersRes, profilesRes, configs] = await Promise.all([
-    admin.from('tickets').select('*'),
-    admin.from('customers').select('id', { count: 'exact', head: true }),
-    admin
-      .from('profiles')
-      .select('id, full_name, email, role, customer_id, is_active, created_at'),
-    getPriorityConfigs(),
-  ])
+  const [ticketsRes, customersRes, profilesRes, configs, settings] =
+    await Promise.all([
+      admin.from('tickets').select('*'),
+      admin.from('customers').select('id', { count: 'exact', head: true }),
+      admin
+        .from('profiles')
+        .select('id, full_name, email, role, customer_id, is_active, created_at'),
+      getPriorityConfigs(),
+      getAppSettings(),
+    ])
 
   if (ticketsRes.error) throw new Error(ticketsRes.error.message)
   if (profilesRes.error) throw new Error(profilesRes.error.message)
@@ -77,7 +92,8 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
   configs.forEach((c) => configMap.set(c.priority, c))
 
   const now = new Date()
-  const periodStart = new Date(now.getTime() - days * 86_400_000)
+  const periodStart = new Date(now.getTime() - safeDays * 86_400_000)
+  const periodStartMs = periodStart.getTime()
   const fmtDate = (d: Date) =>
     d.toLocaleDateString('en-GB', {
       day: '2-digit',
@@ -85,9 +101,15 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
       year: 'numeric',
     })
 
-  const enriched = tickets.map((t) => ({
+  const periodTickets = tickets.filter((t) => {
+    const createdMs = new Date(t.created_at).getTime()
+    const resolvedMs = t.resolved_at ? new Date(t.resolved_at).getTime() : 0
+    return createdMs >= periodStartMs || resolvedMs >= periodStartMs
+  })
+
+  const enriched = periodTickets.map((t) => ({
     ...t,
-    sla: computeTicketSlaDetails(t, configMap, now),
+    sla: computeTicketSlaDetails(t, configMap, now, settings.sla_clock_mode),
   }))
 
   const openTickets = enriched.filter(
@@ -104,6 +126,42 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
   const slaCompliancePct =
     eligibleCount > 0
       ? Number(((metCount / eligibleCount) * 100).toFixed(1))
+      : 100
+
+  // PS Target 1: First response within 2 hours (120m) for priority tickets (Critical & High)
+  const priorityTickets = enriched.filter(
+    (t) => t.priority === 'Critical' || t.priority === 'High',
+  )
+  const priorityFirstResponseEligibleList = priorityTickets.filter(
+    (t) => t.sla.first_response_met !== null,
+  )
+  const priorityFirstResponseMet = priorityFirstResponseEligibleList.filter(
+    (t) => t.sla.first_response_met === true,
+  ).length
+  const priorityFirstResponseEligible = priorityFirstResponseEligibleList.length
+  const priorityFirstResponsePct =
+    priorityFirstResponseEligible > 0
+      ? Number(
+          (
+            (priorityFirstResponseMet / priorityFirstResponseEligible) *
+            100
+          ).toFixed(1),
+        )
+      : 100
+
+  // PS Target 2: 90% of tickets resolved within service levels
+  const resolutionEligibleList = enriched.filter(
+    (t) => t.sla.resolution_met !== null,
+  )
+  const resolutionWithinSlaCount = resolutionEligibleList.filter(
+    (t) => t.sla.resolution_met === true,
+  ).length
+  const resolutionEligibleCount = resolutionEligibleList.length
+  const resolutionCompliancePct =
+    resolutionEligibleCount > 0
+      ? Number(
+          ((resolutionWithinSlaCount / resolutionEligibleCount) * 100).toFixed(1),
+        )
       : 100
 
   const firstResponseMins = enriched
@@ -143,7 +201,8 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
   }
 
   const dailyVolume: DailyVolumePoint[] = []
-  for (let i = 11; i >= 0; i--) {
+  const barDays = Math.min(safeDays, 30)
+  for (let i = barDays - 1; i >= 0; i--) {
     const day = new Date(now.getTime() - i * 86_400_000)
     const dayKey = day.toISOString().slice(0, 10)
     const label = day.toLocaleDateString('en-GB', {
@@ -209,7 +268,9 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
     .sort((a, b) => b.resolved - a.resolved || a.name.localeCompare(b.name))
 
   return {
-    periodLabel: `${fmtDate(periodStart)} – ${fmtDate(now)} (${days} days)`,
+    days: safeDays,
+    periodLabel: `${fmtDate(periodStart)} – ${fmtDate(now)} (${safeDays} days)`,
+    slaClockMode: settings.sla_clock_mode,
     summary: {
       totalTickets: enriched.length,
       openTickets: openTickets.length,
@@ -220,6 +281,12 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
       metCount,
       eligibleCount,
       slaCompliancePct,
+      priorityFirstResponseMet,
+      priorityFirstResponseEligible,
+      priorityFirstResponsePct,
+      resolutionWithinSlaCount,
+      resolutionEligibleCount,
+      resolutionCompliancePct,
       avgFirstResponseLabel: formatDurationMinutes(avgFirst),
       avgResolutionLabel: formatDurationMinutes(avgResolution),
       accountsCount: profiles.length,

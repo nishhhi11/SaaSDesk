@@ -71,27 +71,79 @@ export function ActionButton({
 }
 
 export function StatusPill({ children }: { children: string }) {
-  const style = ['Met', 'On track', 'Active', 'Resolved', 'Published'].includes(children)
+  const style = [
+    'Met',
+    'On track',
+    'Active',
+    'Resolved',
+    'Closed',
+    'Published',
+    'Sent',
+  ].includes(children)
     ? 'pill-green'
-    : ['At risk', 'Critical'].includes(children)
-      ? 'pill-blue'
-      : ''
+    : ['Breached', 'Critical', 'Below target', 'Failed'].includes(children)
+      ? 'pill-red'
+      : ['High'].includes(children)
+        ? 'pill-orange'
+        : ['At risk', 'Pending customer', 'Reopened'].includes(children)
+          ? 'pill-amber'
+          : ['Medium', 'In Progress', 'In progress', 'Assigned'].includes(
+                children,
+              )
+            ? 'pill-blue'
+            : ['Open', 'New'].includes(children)
+              ? 'pill-indigo'
+              : 'pill-slate'
   return <span className={`pill ${style}`}>{children}</span>
 }
+
+export type MetricTone =
+  | 'default'
+  | 'danger'
+  | 'indigo'
+  | 'red'
+  | 'orange'
+  | 'amber'
+  | 'blue'
+  | 'green'
+  | 'slate'
 
 export function MetricCard({
   label,
   value,
   note,
   icon: Icon,
+  tone = 'indigo',
+  onClick,
 }: {
   label: string
   value: string
   note: string
   icon: IconType
+  tone?: MetricTone
+  onClick?: () => void
 }) {
+  const normalizedTone =
+    tone === 'default' ? 'indigo' : tone === 'danger' ? 'red' : tone
+  const classes = `metric-card tone-${normalizedTone} ${
+    onClick ? 'clickable' : ''
+  }`
+
+  if (onClick) {
+    return (
+      <button type="button" className={classes} onClick={onClick}>
+        <div className="metric-top">
+          <span>{label}</span>
+          <Icon size={14} />
+        </div>
+        <strong className="metric-value">{value}</strong>
+        <div className="metric-note">{note}</div>
+      </button>
+    )
+  }
+
   return (
-    <div className="metric-card">
+    <div className={classes}>
       <div className="metric-top">
         <span>{label}</span>
         <Icon size={14} />
@@ -107,12 +159,17 @@ export function PageHeading({
   description,
   onNew,
   newLabel,
+  newIcon,
+  onHelp,
 }: {
   title: string
   description: string
   onNew?: () => void
   newLabel?: string
+  newIcon?: IconType | null
+  onHelp?: () => void
 }) {
+  const resolvedIcon = newIcon === undefined ? Plus : newIcon
   return (
     <div className="page-head">
       <div>
@@ -120,11 +177,13 @@ export function PageHeading({
         <p>{description}</p>
       </div>
       <div className="page-actions">
-        <ActionButton variant="secondary" icon={CircleHelp}>
-          Help
-        </ActionButton>
+        {onHelp && (
+          <ActionButton variant="secondary" onClick={onHelp} icon={CircleHelp}>
+            Help
+          </ActionButton>
+        )}
         {onNew && (
-          <ActionButton onClick={onNew} icon={Plus}>
+          <ActionButton onClick={onNew} icon={resolvedIcon ?? undefined}>
             {newLabel || 'Create new'}
           </ActionButton>
         )}

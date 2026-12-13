@@ -25,6 +25,7 @@ const ROLE_ALLOWED_PAGES: Record<SaaSRole, string[]> = {
     'Reports',
     'Agent performance',
     'Knowledge base',
+    'Article management',
     'Submit a request',
   ],
   Administrator: [

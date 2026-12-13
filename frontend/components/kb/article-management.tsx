@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { KbArticleView } from '@backend/types/database'
 import { ActionButton, StatusPill } from '@/components/shared/ui'
 
@@ -12,7 +12,9 @@ export function ArticleManagement({
 }) {
   const [articles, setArticles] = useState<KbArticleView[]>([])
   const [loading, setLoading] = useState(true)
-  const [creating, setCreating] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingArticle, setEditingArticle] = useState<KbArticleView | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState('General support')
@@ -37,6 +39,24 @@ export function ArticleManagement({
     void loadArticles()
   }, [loadArticles])
 
+  const openCreateModal = () => {
+    setEditingArticle(null)
+    setTitle('')
+    setCategory('General support')
+    setContent('')
+    setIsPublished(false)
+    setModalOpen(true)
+  }
+
+  const openEditModal = (article: KbArticleView) => {
+    setEditingArticle(article)
+    setTitle(article.title)
+    setCategory(article.category)
+    setContent(article.content)
+    setIsPublished(article.is_published)
+    setModalOpen(true)
+  }
+
   const toggleStatus = async (article: KbArticleView) => {
     const nextPublished = !article.is_published
     const res = await fetch(`/api/kb/${article.id}`, {
@@ -57,12 +77,14 @@ export function ArticleManagement({
     await loadArticles()
   }
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
     try {
-      const res = await fetch('/api/kb', {
-        method: 'POST',
+      const url = editingArticle ? `/api/kb/${editingArticle.id}` : '/api/kb'
+      const method = editingArticle ? 'PATCH' : 'POST'
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title,
@@ -73,17 +95,33 @@ export function ArticleManagement({
       })
       const data = (await res.json()) as { error?: string }
       if (!res.ok) {
-        notify(data.error || 'Could not create article.')
+        notify(data.error || 'Could not save article.')
         return
       }
-      setTitle('')
-      setContent('')
-      setIsPublished(false)
-      setCreating(false)
-      notify('Article created.')
+      setModalOpen(false)
+      setEditingArticle(null)
+      notify(editingArticle ? 'Article updated.' : 'Article created.')
       await loadArticles()
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleDelete = async (article: KbArticleView) => {
+    setDeletingId(article.id)
+    try {
+      const res = await fetch(`/api/kb/${article.id}`, {
+        method: 'DELETE',
+      })
+      const data = (await res.json()) as { error?: string }
+      if (!res.ok) {
+        notify(data.error || 'Could not delete article.')
+        return
+      }
+      notify(`Article "${article.title}" removed.`)
+      await loadArticles()
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -100,7 +138,7 @@ export function ArticleManagement({
               {publishedCount} published · {draftCount} draft
             </span>
           </div>
-          <ActionButton onClick={() => setCreating(true)} icon={Plus}>
+          <ActionButton onClick={openCreateModal} icon={Plus}>
             New article
           </ActionButton>
         </div>
@@ -135,12 +173,27 @@ export function ArticleManagement({
                     })}
                   </td>
                   <td>
-                    <button
-                      className="text-link font-semibold text-[var(--primary)]"
-                      onClick={() => void toggleStatus(a)}
-                    >
-                      {a.is_published ? 'Unpublish' : 'Publish'}
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[var(--primary)]"
+                        onClick={() => openEditModal(a)}
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        className="text-link font-semibold text-[var(--primary)]"
+                        onClick={() => void toggleStatus(a)}
+                      >
+                        {a.is_published ? 'Unpublish' : 'Publish'}
+                      </button>
+                      <button
+                        className="inline-flex items-center gap-1 font-semibold text-red-600 hover:text-red-700 disabled:opacity-50"
+                        disabled={deletingId === a.id}
+                        onClick={() => void handleDelete(a)}
+                      >
+                        <Trash2 size={12} /> {deletingId === a.id ? 'Removing…' : 'Delete'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -150,18 +203,22 @@ export function ArticleManagement({
         </div>
       </div>
 
-      {creating && (
-        <div className="modal-backdrop" onClick={() => setCreating(false)}>
+      {modalOpen && (
+        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <h2>New knowledge base article</h2>
-              <button onClick={() => setCreating(false)} aria-label="Close">
+              <h2>
+                {editingArticle
+                  ? 'Edit knowledge base article'
+                  : 'New knowledge base article'}
+              </h2>
+              <button onClick={() => setModalOpen(false)} aria-label="Close">
                 <X size={17} />
               </button>
             </div>
             <form
               className="modal-content flex flex-col gap-3"
-              onSubmit={handleCreate}
+              onSubmit={handleSave}
             >
               <label className="form-field">
                 <span>Title</span>
@@ -214,7 +271,7 @@ export function ArticleManagement({
                 <button
                   type="button"
                   className="button button-secondary"
-                  onClick={() => setCreating(false)}
+                  onClick={() => setModalOpen(false)}
                 >
                   Cancel
                 </button>
@@ -223,7 +280,11 @@ export function ArticleManagement({
                   className="button button-primary"
                   disabled={saving}
                 >
-                  {saving ? 'Saving…' : 'Create article'}
+                  {saving
+                    ? 'Saving…'
+                    : editingArticle
+                      ? 'Save changes'
+                      : 'Create article'}
                 </button>
               </div>
             </form>

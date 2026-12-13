@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Bell, CheckCircle2, LogOut, Menu, X } from 'lucide-react'
+import type { TicketView } from '@backend/types/database'
 import { navGroups } from '@/lib/saasdesk-data'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import { ROLES, type SaaSRole } from '@/types/saasdesk'
@@ -38,6 +39,46 @@ export default function SaaSDesk() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [toast, setToast] = useState('')
   const [modal, setModal] = useState(false)
+  const [alertsOpen, setAlertsOpen] = useState(false)
+  const [alerts, setAlerts] = useState<
+    Array<{ id: string; title: string; subtitle: string; badge: string }>
+  >([])
+
+  const loadAlerts = async (currentRole: SaaSRole) => {
+    try {
+      const res = await fetch('/api/tickets', { cache: 'no-store' })
+      if (!res.ok) return
+      const data = (await res.json()) as { tickets: TicketView[] }
+      const list = data.tickets ?? []
+      if (currentRole === 'Customer') {
+        setAlerts(
+          list.slice(0, 5).map((t) => ({
+            id: t.ticket_code,
+            title: `${t.ticket_code} · ${t.status}`,
+            subtitle: t.subject,
+            badge: t.sla_state,
+          })),
+        )
+      } else {
+        const attention = list.filter(
+          (t) =>
+            t.sla_state === 'Breached' ||
+            t.sla_state === 'At risk' ||
+            (!t.assigned_to && t.status !== 'Resolved' && t.status !== 'Closed'),
+        )
+        setAlerts(
+          attention.slice(0, 6).map((t) => ({
+            id: t.ticket_code,
+            title: `${t.ticket_code} · ${t.subject}`,
+            subtitle: `${t.priority} · ${t.assignee_name}`,
+            badge: t.sla_state === 'On track' ? 'Unassigned' : t.sla_state,
+          })),
+        )
+      }
+    } catch {
+      // ignore alert polling failure
+    }
+  }
 
   const notify = (message: string) => {
     setToast(message)
@@ -55,6 +96,7 @@ export default function SaaSDesk() {
       setAuthUser(data.user)
       if (data.user) {
         setRole(data.user.uiRole)
+        void loadAlerts(data.user.uiRole)
       }
       return data.user
     } catch {
@@ -228,6 +270,7 @@ export default function SaaSDesk() {
                 'Reports',
                 'Agent performance',
                 'Knowledge base',
+                'Article management',
               ].includes(label),
             )
           : navGroups[0].items
@@ -246,14 +289,65 @@ export default function SaaSDesk() {
           <Brand onClick={() => goTo('Dashboard')} />
           <span className="header-context">Customer support desk · {role}</span>
         </div>
-        <div className="header-right">
+        <div className="header-right relative">
           <button
-            className="rounded p-1.5 text-slate-500 hover:bg-slate-100"
+            className="relative rounded p-1.5 text-slate-500 hover:bg-slate-100"
             aria-label="Notifications"
-            onClick={() => notify('You’re all caught up.')}
+            onClick={() => {
+              void loadAlerts(role)
+              setAlertsOpen((prev) => !prev)
+            }}
           >
             <Bell size={16} />
+            {alerts.length > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--primary)] px-1 text-[10px] font-bold text-white">
+                {alerts.length}
+              </span>
+            )}
           </button>
+          {alertsOpen && (
+            <div className="absolute top-11 right-0 z-30 w-80 rounded-xl border border-[var(--border)] bg-white p-3 shadow-xl">
+              <div className="mb-2 flex items-center justify-between border-b border-[var(--border)] pb-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {role === 'Customer' ? 'Recent ticket updates' : 'SLA & queue alerts'}
+                </span>
+                <button
+                  className="text-xs text-slate-400 hover:text-slate-600"
+                  onClick={() => setAlertsOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+              {alerts.length === 0 ? (
+                <p className="py-3 text-center text-xs text-slate-500">
+                  You’re all caught up — no SLA alerts.
+                </p>
+              ) : (
+                <div className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
+                  {alerts.map((a) => (
+                    <button
+                      key={a.id}
+                      className="flex items-start justify-between gap-2 rounded-lg p-2 text-left hover:bg-slate-50"
+                      onClick={() => {
+                        setAlertsOpen(false)
+                        goTo(`Ticket ${a.id}`)
+                      }}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-[var(--navy)]">
+                          {a.title}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500">
+                          {a.subtitle}
+                        </div>
+                      </div>
+                      <span className="pill shrink-0 text-[10px]">{a.badge}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="user-block">
             <div className="user-copy">
               {authUser.fullName}
@@ -302,7 +396,7 @@ export default function SaaSDesk() {
             </>
           )}
           <div className="side-spacer" />
-          {authUser.role === 'admin' && (
+          {process.env.NODE_ENV === 'development' && authUser.role === 'admin' && (
             <div className="mb-3 px-2">
               <label htmlFor="role-switch" className="sidebar-label block px-1">
                 Preview as role
@@ -312,7 +406,10 @@ export default function SaaSDesk() {
                 className="role-select w-full"
                 value={role}
                 onChange={(e) => {
-                  setRole(e.target.value as SaaSRole)
+                  const nextRole = e.target.value as SaaSRole
+                  setRole(nextRole)
+                  setAlertsOpen(false)
+                  void loadAlerts(nextRole)
                   goTo('Dashboard')
                 }}
               >

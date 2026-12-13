@@ -3,7 +3,16 @@ export type DemoTicket = {
   subject: string
   customer: string
   priority: 'Critical' | 'High' | 'Medium' | 'Low'
-  status: 'Open' | 'Assigned' | 'In progress' | 'Pending customer' | 'Resolved'
+  status:
+    | 'New'
+    | 'Open'
+    | 'Assigned'
+    | 'In Progress'
+    | 'In progress'
+    | 'Pending customer'
+    | 'Resolved'
+    | 'Closed'
+    | 'Reopened'
   assignee: string
   sla: 'On track' | 'At risk' | 'Breached' | 'Met'
   updated: string

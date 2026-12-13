@@ -104,3 +104,12 @@ export async function updateKbArticle(
   const [enriched] = await enrichArticles([data])
   return enriched
 }
+
+export async function deleteKbArticle(id: string): Promise<void> {
+  const admin = createSupabaseAdminClient()
+  const { error } = await admin.from('kb_articles').delete().eq('id', id)
+
+  if (error) {
+    throw new Error(error.message || 'Failed to delete article.')
+  }
+}

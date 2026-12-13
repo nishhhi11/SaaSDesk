@@ -104,6 +104,8 @@ export interface TicketView extends TicketRow {
   sla_state: SlaState
   first_response_due_at: string
   resolution_due_at: string
+  first_response_met: boolean | null
+  resolution_met: boolean | null
 }
 
 export interface TicketMessageView extends TicketMessageRow {

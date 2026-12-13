@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireRole } from '@backend/auth/session'
-import { updateKbArticle } from '@backend/services/kb'
+import { deleteKbArticle, updateKbArticle } from '@backend/services/kb'
 
 export async function PATCH(
   request: Request,
@@ -35,6 +35,28 @@ export async function PATCH(
       {
         error:
           err instanceof Error ? err.message : 'Failed to update article.',
+      },
+      { status: 500 },
+    )
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const auth = await requireRole(['support_agent', 'support_head', 'admin'])
+  if (auth.response) return auth.response
+
+  try {
+    const { id } = await context.params
+    await deleteKbArticle(id)
+    return NextResponse.json({ deleted: true })
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : 'Failed to delete article.',
       },
       { status: 500 },
     )

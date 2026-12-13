@@ -107,13 +107,43 @@ export function AutomationPage({
 
       <div className="panel mb-4">
         <div className="panel-head">
-          <span className="panel-title">Inbound endpoints for n8n</span>
+          <div>
+            <div className="panel-title">Automation integration</div>
+            <div className="panel-subtitle">
+              Outbound ticket events and authenticated endpoints for n8n workflows.
+            </div>
+          </div>
           <ActionButton onClick={sendTestEvent}>
             {sending ? 'Sending…' : 'Send test event'} <Send size={13} />
           </ActionButton>
         </div>
+        <div className="panel-body grid gap-3 sm:grid-cols-2">
+          <div className="notice">
+            <strong>Outbound webhook URL</strong>
+            <br />
+            Configured via <code>N8N_WEBHOOK_URL</code> ·{' '}
+            {data?.webhookConfigured ? 'active' : 'not configured'} · events logged in Supabase.
+          </div>
+          <div className="notice">
+            <strong>Inbound API key</strong>
+            <br />
+            Secured via <code>N8N_INBOUND_SECRET</code> ·{' '}
+            {data?.inboundSecretConfigured ? 'active' : '503 until set'}.
+          </div>
+        </div>
+      </div>
+
+      <div className="panel mb-4">
+        <div className="panel-head">
+          <span className="panel-title">Inbound endpoints for n8n</span>
+        </div>
         <div className="panel-body flex flex-col gap-2">
           {[
+            [
+              'POST',
+              '/api/n8n/email-intake',
+              'Convert an inbound support email into a tracked ticket with duplicate protection.',
+            ],
             [
               'POST',
               '/api/n8n/assignment-candidates',

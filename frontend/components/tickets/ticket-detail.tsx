@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Send } from 'lucide-react'
+import { Check, Lock, Send } from 'lucide-react'
 import type {
+  KbArticleView,
   ProfileRow,
   TicketMessageView,
   TicketView,
@@ -49,9 +50,11 @@ export function TicketDetail({
   const [liveTicket, setLiveTicket] = useState<TicketView | null>(null)
   const [messages, setMessages] = useState<TicketMessageView[]>([])
   const [agents, setAgents] = useState<ProfileRow[]>([])
+  const [kbArticles, setKbArticles] = useState<KbArticleView[]>([])
   const [loading, setLoading] = useState(true)
 
   const [replyBody, setReplyBody] = useState('')
+  const [isInternal, setIsInternal] = useState(false)
   const [sending, setSending] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -91,10 +94,17 @@ export function TicketDetail({
   useEffect(() => {
     if (!canEdit) return
     void (async () => {
-      const res = await fetch('/api/users', { cache: 'no-store' })
-      if (res.ok) {
-        const data = (await res.json()) as { users: ProfileRow[] }
+      const [usersRes, kbRes] = await Promise.all([
+        fetch('/api/users', { cache: 'no-store' }),
+        fetch('/api/kb', { cache: 'no-store' }),
+      ])
+      if (usersRes.ok) {
+        const data = (await usersRes.json()) as { users: ProfileRow[] }
         setAgents((data.users ?? []).filter((u) => u.role !== 'customer'))
+      }
+      if (kbRes.ok) {
+        const kbData = (await kbRes.json()) as { articles: KbArticleView[] }
+        setKbArticles((kbData.articles ?? []).filter((a) => a.is_published))
       }
     })()
   }, [canEdit])
@@ -108,7 +118,7 @@ export function TicketDetail({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ body: replyBody }),
+          body: JSON.stringify({ body: replyBody, is_internal: isInternal }),
         },
       )
       const data = (await res.json()) as { error?: string }
@@ -117,7 +127,7 @@ export function TicketDetail({
         return
       }
       setReplyBody('')
-      notify('Reply sent.')
+      notify(isInternal ? 'Internal note saved.' : 'Reply sent.')
       await loadDetail()
       await onUpdated?.()
     } finally {
@@ -191,11 +201,22 @@ export function TicketDetail({
               <div
                 key={m.id}
                 className={`ticket-message ${
-                  m.sender_role !== 'customer' ? 'mine' : ''
+                  m.is_internal
+                    ? 'internal'
+                    : m.sender_role !== 'customer'
+                      ? 'mine'
+                      : ''
                 }`}
               >
                 <div className="message-meta">
-                  <span>{m.sender_name}</span>
+                  <span className="flex items-center gap-1.5">
+                    {m.sender_name}
+                    {m.is_internal && (
+                      <span className="pill pill-amber">
+                        <Lock size={10} /> Internal note
+                      </span>
+                    )}
+                  </span>
                   <span>{formatMessageTime(m.created_at)}</span>
                 </div>
                 {m.message}
@@ -203,20 +224,75 @@ export function TicketDetail({
             ))
           )}
 
-          <label className="form-field mt-4">
+          {canEdit && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  className={`pill ${!isInternal ? 'pill-blue' : ''}`}
+                  onClick={() => setIsInternal(false)}
+                >
+                  Public reply
+                </button>
+                <button
+                  type="button"
+                  className={`pill ${isInternal ? 'pill-amber' : ''}`}
+                  onClick={() => setIsInternal(true)}
+                >
+                  <Lock size={10} /> Internal note
+                </button>
+              </div>
+              {kbArticles.length > 0 && (
+                <select
+                  className="select min-h-8 text-xs"
+                  defaultValue=""
+                  aria-label="Insert KB article snippet"
+                  onChange={(e) => {
+                    const art = kbArticles.find((a) => a.id === e.target.value)
+                    if (art) {
+                      setReplyBody((prev) =>
+                        prev
+                          ? `${prev}\n\n[KB: ${art.title}]\n${art.content}`
+                          : `[KB: ${art.title}]\n${art.content}`,
+                      )
+                    }
+                    e.target.value = ''
+                  }}
+                >
+                  <option value="">Insert KB article…</option>
+                  {kbArticles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
+          <label className="form-field mt-3">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Reply
+              {isInternal ? 'Internal note (hidden from customer)' : 'Reply'}
             </span>
             <textarea
               className="textarea"
-              placeholder="Write a reply…"
+              placeholder={
+                isInternal
+                  ? 'Write an internal note for support staff…'
+                  : 'Write a reply…'
+              }
               value={replyBody}
               onChange={(e) => setReplyBody(e.target.value)}
             />
           </label>
           <div className="mt-3 flex justify-end">
             <ActionButton onClick={handleSendReply}>
-              {sending ? 'Sending…' : 'Send reply'} <Send size={13} />
+              {sending
+                ? 'Sending…'
+                : isInternal
+                  ? 'Save internal note'
+                  : 'Send reply'}{' '}
+              <Send size={13} />
             </ActionButton>
           </div>
         </div>
@@ -298,7 +374,11 @@ export function TicketDetail({
             </strong>
             <br />
             {liveTicket
-              ? `Resolution due: ${formatMessageTime(liveTicket.resolution_due_at)}`
+              ? liveTicket.resolution_met === true
+                ? 'Resolution SLA met'
+                : liveTicket.resolution_met === false
+                  ? `Resolution SLA breached (due ${formatMessageTime(liveTicket.resolution_due_at)})`
+                  : `Resolution due: ${formatMessageTime(liveTicket.resolution_due_at)}`
               : 'Resolution target: 8 hours'}
           </div>
 

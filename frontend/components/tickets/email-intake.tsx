@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Mail } from 'lucide-react'
+import { ChevronDown, ChevronRight, Code2, Mail } from 'lucide-react'
 import { ActionButton } from '@/components/shared/ui'
 
 export function EmailIntake({
@@ -12,12 +12,28 @@ export function EmailIntake({
   onCreated?: (ticketCode: string) => void
 }) {
   const [fromEmail, setFromEmail] = useState('')
-  const [priority, setPriority] = useState('Medium')
+  const [priority, setPriority] = useState('')
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [externalMessageId, setExternalMessageId] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [devToolsOpen, setDevToolsOpen] = useState(false)
+
+  const applyPreset = (preset: {
+    fromEmail: string
+    priority: string
+    subject: string
+    body: string
+    externalMessageId: string
+  }) => {
+    setErrorMessage('')
+    setFromEmail(preset.fromEmail)
+    setPriority(preset.priority)
+    setSubject(preset.subject)
+    setBody(preset.body)
+    setExternalMessageId(preset.externalMessageId)
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -30,7 +46,7 @@ export function EmailIntake({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fromEmail,
-          priority,
+          priority: priority || undefined,
           subject,
           body,
           externalMessageId: externalMessageId || undefined,
@@ -48,6 +64,7 @@ export function EmailIntake({
       }
 
       setFromEmail('')
+      setPriority('')
       setSubject('')
       setBody('')
       setExternalMessageId('')
@@ -61,24 +78,22 @@ export function EmailIntake({
   }
 
   return (
-    <>
-      <div className="notice mb-4">
-        Simulate an inbound support email to create a tracked ticket with duplicate
-        message-ID protection and an active SLA clock.
-      </div>
-      <div className="panel">
-        <div className="panel-head">
-          <div>
-            <div className="panel-title">Convert an inbound email</div>
-            <div className="panel-subtitle">
-              The sender is matched to a customer record, a ticket ID is issued and the
-              SLA clock starts.
-            </div>
+    <div className="max-w-[800px]">
+      <div className="panel overflow-hidden">
+        <div className="bg-[var(--primary)] px-5 py-4 text-white">
+          <div className="flex items-center gap-2 text-base font-semibold">
+            <Mail size={16} />
+            <span>Convert an inbound email</span>
           </div>
+          <p className="mt-1 text-xs text-white/85">
+            The sender is matched to a customer record, a ticket ID is issued, and the
+            SLA clock starts. Leave priority on default to apply App Settings.
+          </p>
         </div>
+
         <form className="panel-body flex flex-col gap-4" onSubmit={handleSubmit}>
           {errorMessage && (
-            <div className="notice border-red-200 bg-red-50 text-red-700">
+            <div className="notice border-red-200 bg-red-50 text-red-800">
               {errorMessage}
             </div>
           )}
@@ -101,10 +116,11 @@ export function EmailIntake({
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
               >
+                <option value="">Use App Settings default</option>
+                <option>Critical</option>
+                <option>High</option>
                 <option>Medium</option>
                 <option>Low</option>
-                <option>High</option>
-                <option>Critical</option>
               </select>
             </label>
           </div>
@@ -143,7 +159,63 @@ export function EmailIntake({
             </ActionButton>
           </div>
         </form>
+
+        <div className="border-t border-[var(--border)] bg-[var(--card)]">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--page-bg)]"
+            aria-expanded={devToolsOpen}
+            onClick={() => setDevToolsOpen((prev) => !prev)}
+          >
+            <span className="flex items-center gap-2">
+              <Code2 size={14} className="text-[var(--primary)]" />
+              Developer tools
+            </span>
+            {devToolsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+          {devToolsOpen && (
+            <div className="flex flex-col gap-3 border-t border-[var(--border)] px-4 py-3.5">
+              <div className="notice">
+                Simulate an inbound support email or trigger{' '}
+                <code>POST /api/n8n/email-intake</code> from n8n to create a tracked
+                ticket with duplicate message-ID protection and failure logging.
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="pill pill-indigo"
+                  onClick={() =>
+                    applyPreset({
+                      fromEmail: 'nadia.fischer@example.com',
+                      priority: 'Critical',
+                      subject: 'Production workspace returning 502 error',
+                      body: 'All users in our workspace are blocked from signing in since 09:15.',
+                      externalMessageId: `msg-critical-${Date.now()}`,
+                    })
+                  }
+                >
+                  Critical outage preset
+                </button>
+                <button
+                  type="button"
+                  className="pill pill-slate"
+                  onClick={() =>
+                    applyPreset({
+                      fromEmail: 'systems@atlas.example',
+                      priority: '',
+                      subject: 'Requesting monthly SLA export schedule',
+                      body: 'Can we receive automated CSV exports every Monday morning?',
+                      externalMessageId: 'msg-duplicate-check-001',
+                    })
+                  }
+                >
+                  Duplicate-ID test preset
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
-    </>
+    </div>
   )
 }
