@@ -31,9 +31,9 @@ function exportReportCsv(report: SupportReport) {
     ['Total Tickets', String(s.totalTickets)],
     ['Open Tickets', String(s.openTickets)],
     ['Resolved Tickets', String(s.resolvedTickets)],
-    ['Priority First Response <= 2h (%)', `${s.priorityFirstResponsePct}%`],
-    ['Resolution Within SLA (%) [Target 90%]', `${s.resolutionCompliancePct}%`],
-    ['Overall SLA Compliance (%)', `${s.slaCompliancePct}%`],
+    ['Priority First Response <= 2h (%)', s.priorityFirstResponsePct !== null ? `${s.priorityFirstResponsePct}%` : 'N/A'],
+    ['Resolution Within SLA (%) [Target 90%]', s.resolutionCompliancePct !== null ? `${s.resolutionCompliancePct}%` : 'N/A'],
+    ['Overall SLA Compliance (%)', s.slaCompliancePct !== null ? `${s.slaCompliancePct}%` : 'N/A'],
     ['SLA Breaches', String(s.breached)],
     ['At Risk', String(s.atRisk)],
     ['Avg First Response', s.avgFirstResponseLabel],
@@ -89,26 +89,30 @@ export function ReportsPage() {
   }
 
   const s = report?.summary
-  const priorityFirstResponsePct = s?.priorityFirstResponsePct ?? 100
-  const resolutionCompliancePct = s?.resolutionCompliancePct ?? 100
+  const priorityFirstResponsePct = s?.priorityFirstResponsePct ?? null
+  const resolutionCompliancePct = s?.resolutionCompliancePct ?? null
   const resolutionBelowTarget =
-    (s?.resolutionEligibleCount ?? 0) > 0 && resolutionCompliancePct < 90
+    (s?.resolutionEligibleCount ?? 0) > 0 &&
+    resolutionCompliancePct !== null &&
+    resolutionCompliancePct < 90
   const priorityBelowTarget =
-    (s?.priorityFirstResponseEligible ?? 0) > 0 && priorityFirstResponsePct < 100
+    (s?.priorityFirstResponseEligible ?? 0) > 0 &&
+    priorityFirstResponsePct !== null &&
+    priorityFirstResponsePct < 100
 
   const kpiCards: Array<[string, string, string, IconType, MetricTone]> = [
     ['Total tickets', String(s?.totalTickets ?? 0), 'In selected period', Ticket, 'indigo'],
     ['Resolved', String(s?.resolvedTickets ?? 0), `${s?.openTickets ?? 0} open`, CheckCircle2, 'green'],
     [
       'Resolution SLA',
-      `${resolutionCompliancePct}%`,
+      resolutionCompliancePct !== null ? `${resolutionCompliancePct}%` : 'N/A',
       `${s?.resolutionWithinSlaCount ?? 0} of ${s?.resolutionEligibleCount ?? 0} · 90% target`,
       Timer,
       resolutionBelowTarget ? 'red' : 'green',
     ],
     [
       'Priority 2h reply',
-      `${priorityFirstResponsePct}%`,
+      priorityFirstResponsePct !== null ? `${priorityFirstResponsePct}%` : 'N/A',
       `${s?.priorityFirstResponseMet ?? 0} of ${s?.priorityFirstResponseEligible ?? 0} Critical/High`,
       Flag,
       priorityBelowTarget ? 'red' : 'blue',
@@ -201,13 +205,13 @@ export function ReportsPage() {
                     : 'var(--success-dark)',
                 }}
               >
-                {resolutionCompliancePct}% / 90% target
+                {resolutionCompliancePct !== null ? `${resolutionCompliancePct}%` : 'N/A'} / 90% target
               </strong>
             </div>
             <div className="relative mt-2 flex h-3 overflow-hidden rounded-full bg-slate-100">
               <div
                 style={{
-                  width: `${Math.min(100, resolutionCompliancePct)}%`,
+                  width: `${resolutionCompliancePct !== null ? Math.min(100, resolutionCompliancePct) : 0}%`,
                   background: resolutionBelowTarget
                     ? 'var(--danger)'
                     : 'var(--success)',
@@ -237,13 +241,13 @@ export function ReportsPage() {
                     : 'var(--info-dark)',
                 }}
               >
-                {priorityFirstResponsePct}% / 100% target
+                {priorityFirstResponsePct !== null ? `${priorityFirstResponsePct}%` : 'N/A'} / 100% target
               </strong>
             </div>
             <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-slate-100">
               <div
                 style={{
-                  width: `${Math.min(100, priorityFirstResponsePct)}%`,
+                  width: `${priorityFirstResponsePct !== null ? Math.min(100, priorityFirstResponsePct) : 0}%`,
                   background: priorityBelowTarget ? 'var(--danger)' : 'var(--info)',
                 }}
               />

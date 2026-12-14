@@ -169,15 +169,15 @@ export function LandingPage({
           <div className="queue-foot">
             <div className="queue-stat">
               <strong>92%</strong>
-              <span>SLA compliance</span>
+              <span>SLA compliance (demo)</span>
             </div>
             <div className="queue-stat">
               <strong>48m</strong>
-              <span>Avg first reply</span>
+              <span>Avg first reply (demo)</span>
             </div>
             <div className="queue-stat">
               <strong>2</strong>
-              <span>Breached</span>
+              <span>Breached (demo)</span>
             </div>
           </div>
         </div>
@@ -237,8 +237,9 @@ export function LandingPage({
             <h2>A clock on every ticket.</h2>
             <p>
               The demonstration configuration gives priority tickets a 120-minute
-              first-response target. Deadlines are visible in the queue, and at-risk
-              tickets are easy to spot before they breach.
+              first-response target and tracks the goal of 90% of tickets resolved within
+              their applicable service levels. Deadlines are visible in the queue, and
+              at-risk tickets are easy to spot before they breach.
             </p>
             <p>
               Compliance is shown with its reporting period and eligible ticket count, so

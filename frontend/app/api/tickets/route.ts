@@ -1,53 +1,29 @@
 import { NextResponse } from 'next/server'
 import { requireRole } from '@backend/auth/session'
+import { jsonError } from '@backend/http/route-helpers'
 import { createWebTicket, listTicketsForUser } from '@backend/services/tickets'
 import { validateCreateTicketInput } from '@backend/validations/tickets'
 
 export async function GET() {
-  const auth = await requireRole([
-    'customer',
-    'support_agent',
-    'support_head',
-    'admin',
-  ])
+  const auth = await requireRole(['customer', 'support_agent', 'support_head', 'admin'])
   if (auth.response) return auth.response
-
   try {
-    const tickets = await listTicketsForUser(auth.user)
-    return NextResponse.json({ tickets })
+    return NextResponse.json({ tickets: await listTicketsForUser(auth.user) })
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load tickets.' },
-      { status: 500 },
-    )
+    return jsonError(err, 'Failed to load tickets.')
   }
 }
 
 export async function POST(request: Request) {
-  const auth = await requireRole([
-    'customer',
-    'support_agent',
-    'support_head',
-    'admin',
-  ])
+  const auth = await requireRole(['customer', 'support_agent', 'support_head', 'admin'])
   if (auth.response) return auth.response
-
   try {
-    const body = await request.json()
-    const validation = validateCreateTicketInput(body)
+    const validation = validateCreateTicketInput(await request.json())
     if (validation.error || !validation.data) {
-      return NextResponse.json(
-        { error: validation.error || 'Invalid ticket payload.' },
-        { status: 400 },
-      )
+      return NextResponse.json({ error: validation.error || 'Invalid ticket payload.' }, { status: 400 })
     }
-
-    const ticket = await createWebTicket(auth.user, validation.data)
-    return NextResponse.json({ ticket }, { status: 201 })
+    return NextResponse.json({ ticket: await createWebTicket(auth.user, validation.data) }, { status: 201 })
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to create ticket.' },
-      { status: 500 },
-    )
+    return jsonError(err, 'Failed to create ticket.')
   }
 }

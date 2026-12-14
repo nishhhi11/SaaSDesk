@@ -346,7 +346,7 @@ export async function generateDailyReportForN8n(options: {
         if (sla.first_response_met) priorityFirstResponseMet++
       }
     }
-    if (sla.resolution_met !== null) {
+    if (isClosedOrResolved && sla.resolution_met !== null) {
       resolutionEligibleCount++
       if (sla.resolution_met) resolutionWithinSlaCount++
     }
@@ -372,11 +372,11 @@ export async function generateDailyReportForN8n(options: {
       ? Number(
         ((priorityFirstResponseMet / priorityFirstResponseEligible) * 100).toFixed(1),
       )
-      : 100
+      : null
   const resolutionCompliancePct =
     resolutionEligibleCount > 0
       ? Number(((resolutionWithinSlaCount / resolutionEligibleCount) * 100).toFixed(1))
-      : 100
+      : null
 
   const avgFirstResponseMinutes =
     firstResponseMins.length > 0

@@ -138,16 +138,16 @@ a { color: inherit; text-decoration: none; }
 .cta-panel p { max-width: 520px; margin: 0 auto 22px; color: var(--sidebar-fg); font-size: 15px; line-height: 1.65; }
 .site-footer { max-width: 1050px; margin: auto; padding: 24px; display: flex; justify-content: space-between; gap: 16px; color: var(--muted-foreground); font-size: 13px; }
 
-.workspace { min-height: 100vh; background: var(--page-bg); }
-.app-header { position: sticky; top: 0; z-index: 20; height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; border-bottom: 1px solid var(--header-border); background: var(--card); }
+.workspace { height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--page-bg); }
+.app-header { flex-shrink: 0; position: sticky; top: 0; z-index: 20; height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; border-bottom: 1px solid var(--header-border); background: var(--card); }
 .header-left, .header-right { display: flex; align-items: center; gap: 17px; }
 .header-context { padding-left: 18px; border-left: 1px solid var(--border); color: var(--muted-foreground); font-size: 14px; }
 .user-block { display: flex; align-items: center; gap: 9px; }
 .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--primary-foreground); font-size: 12px; font-weight: 700; }
 .user-copy { text-align: right; font-size: 13px; font-weight: 600; line-height: 1.25; }
 .user-copy small { display: block; color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
-.workspace-body { display: flex; min-height: calc(100vh - 58px); }
-.sidebar { width: 218px; flex: 0 0 218px; display: flex; flex-direction: column; border-right: 1px solid var(--sidebar-border); background: var(--sidebar-bg); color: var(--sidebar-fg); padding: 16px 10px 12px; }
+.workspace-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.sidebar { width: 218px; flex: 0 0 218px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; border-right: 1px solid var(--sidebar-border); background: var(--sidebar-bg); color: var(--sidebar-fg); padding: 16px 10px 12px; }
 .sidebar-label { padding: 10px 12px 6px; color: var(--sidebar-muted); font-size: 11px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }
 .side-link { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; border-left: 3px solid transparent; border-radius: 7px; background: transparent; color: var(--sidebar-fg); padding: 8px 11px 8px 8px; text-align: left; font-size: 13px; }
 .side-link:hover { background: var(--sidebar-hover); color: var(--sidebar-active-fg); }
@@ -157,7 +157,7 @@ a { color: inherit; text-decoration: none; }
 .sidebar .role-select { background: var(--sidebar-bg); border-color: var(--sidebar-border); color: var(--sidebar-active-fg); }
 .sidebar .role-select option { background: var(--card); color: var(--foreground); }
 .mobile-menu { display: none; border: 0; background: transparent; padding: 4px; color: var(--foreground); }
-.workspace-main { width: 100%; min-width: 0; padding: 27px 30px 48px; }
+.workspace-main { flex: 1; height: 100%; overflow-y: auto; width: 100%; min-width: 0; padding: 27px 30px 48px; }
 .content-wrap { max-width: 1180px; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .page-head h1 { margin: 0 0 4px; color: var(--foreground); font-size: 26px; letter-spacing: -.045em; }
@@ -270,8 +270,8 @@ a { color: inherit; text-decoration: none; }
   .mobile-menu { display: inline-flex; }
   .header-left, .header-right { gap: 10px; }
   .user-copy { display: none; }
-  .workspace-body { min-height: calc(100vh - 54px); }
-  .sidebar { position: fixed; top: 54px; bottom: 0; left: 0; z-index: 12; width: 250px; transform: translateX(-102%); transition: transform .2s ease; box-shadow: 10px 0 25px rgba(31,42,42,.08); }
+  .workspace-body { min-height: 0; }
+  .sidebar { position: fixed; top: 54px; bottom: 0; left: 0; height: auto; z-index: 12; width: 250px; transform: translateX(-102%); transition: transform .2s ease; box-shadow: 10px 0 25px rgba(31,42,42,.08); }
   .sidebar.open { transform: translateX(0); }
   .workspace-main { padding: 20px 13px 34px; }
   .page-head { align-items: flex-start; }

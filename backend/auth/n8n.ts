@@ -19,7 +19,10 @@ export function requireN8nSecret(
   const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
     ? authHeader.slice(7).trim()
     : ''
-  const headerToken = request.headers.get('x-n8n-secret')?.trim() || ''
+  const headerToken =
+    request.headers.get('x-n8n-secret')?.trim() ||
+    request.headers.get('x-saasdesk-secret')?.trim() ||
+    ''
   const provided = bearerToken || headerToken
 
   if (!provided) {

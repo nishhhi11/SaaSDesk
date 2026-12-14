@@ -39,13 +39,13 @@ export interface SupportReport {
     breached: number
     metCount: number
     eligibleCount: number
-    slaCompliancePct: number
+    slaCompliancePct: number | null
     priorityFirstResponseMet: number
     priorityFirstResponseEligible: number
-    priorityFirstResponsePct: number
+    priorityFirstResponsePct: number | null
     resolutionWithinSlaCount: number
     resolutionEligibleCount: number
-    resolutionCompliancePct: number
+    resolutionCompliancePct: number | null
     avgFirstResponseLabel: string
     avgResolutionLabel: string
     accountsCount: number
@@ -126,7 +126,7 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
   const slaCompliancePct =
     eligibleCount > 0
       ? Number(((metCount / eligibleCount) * 100).toFixed(1))
-      : 100
+      : null
 
   // PS Target 1: First response within 2 hours (120m) for priority tickets (Critical & High)
   const priorityTickets = enriched.filter(
@@ -147,10 +147,10 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
             100
           ).toFixed(1),
         )
-      : 100
+      : null
 
-  // PS Target 2: 90% of tickets resolved within service levels
-  const resolutionEligibleList = enriched.filter(
+  // PS Target 2: 90% of tickets resolved within service levels (resolved/closed tickets only)
+  const resolutionEligibleList = resolvedTickets.filter(
     (t) => t.sla.resolution_met !== null,
   )
   const resolutionWithinSlaCount = resolutionEligibleList.filter(
@@ -162,7 +162,7 @@ export async function getSupportReport(days = 14): Promise<SupportReport> {
       ? Number(
           ((resolutionWithinSlaCount / resolutionEligibleCount) * 100).toFixed(1),
         )
-      : 100
+      : null
 
   const firstResponseMins = enriched
     .filter((t) => Boolean(t.first_response_at))

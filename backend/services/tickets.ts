@@ -132,6 +132,62 @@ export async function listTicketsForUser(
   return enrichTickets((data ?? []) as TicketRow[])
 }
 
+async function insertTicketAndEmit(params: {
+  subject: string
+  description: string
+  customerId: string | null
+  createdBy: string | null
+  senderId: string | null
+  priority: TicketPriority
+  source: 'web' | 'email'
+  slaClockMode?: string
+}): Promise<TicketRow> {
+  const admin = createSupabaseAdminClient()
+  const ticketCode = await nextTicketCode()
+  const dueAt = await computeDueAt(params.priority, undefined, params.slaClockMode)
+
+  const { data: ticket, error } = await admin
+    .from('tickets')
+    .insert({
+      ticket_code: ticketCode,
+      subject: params.subject,
+      description: params.description,
+      customer_id: params.customerId,
+      created_by: params.createdBy,
+      priority: params.priority,
+      status: 'New',
+      due_at: dueAt,
+    })
+    .select('*')
+    .single<TicketRow>()
+
+  if (error || !ticket) {
+    throw new Error(error?.message || 'Failed to create ticket.')
+  }
+
+  await admin.from('ticket_messages').insert({
+    ticket_id: ticket.id,
+    sender_id: params.senderId,
+    message: params.description,
+    is_internal: false,
+  })
+
+  await emitN8nEvent({
+    eventType: 'ticket.created',
+    ticketId: ticket.id,
+    ticketCode: ticket.ticket_code,
+    idempotencyKey: `ticket.created:${ticket.id}`,
+    payload: {
+      ticket_code: ticket.ticket_code,
+      subject: ticket.subject,
+      priority: ticket.priority,
+      source: params.source,
+    },
+  }).catch(() => undefined)
+
+  return ticket
+}
+
 export async function createWebTicket(
   user: AuthenticatedUser,
   input: CreateTicketInput,
@@ -145,47 +201,15 @@ export async function createWebTicket(
     .ilike('email', lookupEmail)
     .maybeSingle<Pick<CustomerRow, 'id' | 'company_name' | 'contact_name'>>()
 
-  const ticketCode = await nextTicketCode()
-  const dueAt = await computeDueAt(input.priority)
-
-  const { data: ticket, error } = await admin
-    .from('tickets')
-    .insert({
-      ticket_code: ticketCode,
-      subject: input.subject,
-      description: input.description,
-      customer_id: customer?.id ?? user.customerId ?? null,
-      created_by: user.id,
-      priority: input.priority,
-      status: 'New',
-      due_at: dueAt,
-    })
-    .select('*')
-    .single<TicketRow>()
-
-  if (error || !ticket) {
-    throw new Error(error?.message || 'Failed to create ticket.')
-  }
-
-  await admin.from('ticket_messages').insert({
-    ticket_id: ticket.id,
-    sender_id: user.id,
-    message: input.description,
-    is_internal: false,
+  const ticket = await insertTicketAndEmit({
+    subject: input.subject,
+    description: input.description,
+    customerId: customer?.id ?? user.customerId ?? null,
+    createdBy: user.id,
+    senderId: user.id,
+    priority: input.priority,
+    source: 'web',
   })
-
-  await emitN8nEvent({
-    eventType: 'ticket.created',
-    ticketId: ticket.id,
-    ticketCode: ticket.ticket_code,
-    idempotencyKey: `ticket.created:${ticket.id}`,
-    payload: {
-      ticket_code: ticket.ticket_code,
-      subject: ticket.subject,
-      priority: ticket.priority,
-      source: 'web',
-    },
-  }).catch(() => undefined)
 
   const [enriched] = await enrichTickets([ticket])
   return enriched
@@ -236,29 +260,22 @@ export async function createTicketFromEmail(
       .maybeSingle<Pick<CustomerRow, 'id' | 'company_name' | 'contact_name'>>(),
     getAppSettings(),
   ])
-  const customer = customerRes.data
   const resolvedPriority = input.priority ?? settings.default_email_priority
 
-  const ticketCode = await nextTicketCode()
-  const dueAt = await computeDueAt(resolvedPriority, undefined, settings.sla_clock_mode)
-
-  const { data: ticket, error } = await admin
-    .from('tickets')
-    .insert({
-      ticket_code: ticketCode,
+  let ticket: TicketRow
+  try {
+    ticket = await insertTicketAndEmit({
       subject: input.subject,
       description: input.body,
-      customer_id: customer?.id ?? null,
-      created_by: user?.id ?? null,
+      customerId: customerRes.data?.id ?? null,
+      createdBy: user?.id ?? null,
+      senderId: null,
       priority: resolvedPriority,
-      status: 'New',
-      due_at: dueAt,
+      source: 'email',
+      slaClockMode: settings.sla_clock_mode,
     })
-    .select('*')
-    .single<TicketRow>()
-
-  if (error || !ticket) {
-    const errMsg = error?.message || 'Failed to convert email to ticket.'
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'Failed to convert email to ticket.'
     await logAutomationEvent({
       eventType: 'email.intake.failed',
       status: 'Failed',
@@ -271,13 +288,6 @@ export async function createTicketFromEmail(
     }).catch(() => undefined)
     throw new Error(errMsg)
   }
-
-  await admin.from('ticket_messages').insert({
-    ticket_id: ticket.id,
-    sender_id: null,
-    message: input.body,
-    is_internal: false,
-  })
 
   if (input.externalMessageId) {
     await admin.from('automation_events').insert({
@@ -293,19 +303,6 @@ export async function createTicketFromEmail(
       },
     })
   }
-
-  await emitN8nEvent({
-    eventType: 'ticket.created',
-    ticketId: ticket.id,
-    ticketCode: ticket.ticket_code,
-    idempotencyKey: `ticket.created:${ticket.id}`,
-    payload: {
-      ticket_code: ticket.ticket_code,
-      subject: ticket.subject,
-      priority: ticket.priority,
-      source: 'email',
-    },
-  }).catch(() => undefined)
 
   const [enriched] = await enrichTickets([ticket])
   return { ticket: enriched }

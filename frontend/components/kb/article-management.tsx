@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import type { KbArticleView } from '@backend/types/database'
+import { formatShortDate, requestJson } from '@/lib/format'
 import { ActionButton, StatusPill } from '@/components/shared/ui'
 
 export function ArticleManagement({
@@ -25,11 +26,8 @@ export function ArticleManagement({
   const loadArticles = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/kb', { cache: 'no-store' })
-      if (res.ok) {
-        const data = (await res.json()) as { articles: KbArticleView[] }
-        setArticles(data.articles ?? [])
-      }
+      const { ok, data } = await requestJson<{ articles: KbArticleView[] }>('/api/kb')
+      if (ok) setArticles(data.articles ?? [])
     } finally {
       setLoading(false)
     }
@@ -59,13 +57,11 @@ export function ArticleManagement({
 
   const toggleStatus = async (article: KbArticleView) => {
     const nextPublished = !article.is_published
-    const res = await fetch(`/api/kb/${article.id}`, {
+    const { ok, data } = await requestJson(`/api/kb/${article.id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ is_published: nextPublished }),
+      body: { is_published: nextPublished },
     })
-    const data = (await res.json()) as { error?: string }
-    if (!res.ok) {
+    if (!ok) {
       notify(data.error || 'Could not update article.')
       return
     }
@@ -165,13 +161,7 @@ export function ArticleManagement({
                     </StatusPill>
                   </td>
                   <td>{a.author_name}</td>
-                  <td>
-                    {new Date(a.updated_at).toLocaleDateString('en-GB', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                  </td>
+                  <td>{formatShortDate(a.updated_at)}</td>
                   <td>
                     <div className="flex items-center gap-3">
                       <button

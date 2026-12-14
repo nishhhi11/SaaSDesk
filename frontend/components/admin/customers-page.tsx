@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, Search, X } from 'lucide-react'
 import type { CustomerRow } from '@backend/types/database'
+import { formatShortDate, requestJson } from '@/lib/format'
 import { ActionButton, StatusPill } from '@/components/shared/ui'
 
 export function CustomersPage({
@@ -27,11 +28,8 @@ export function CustomersPage({
   const loadCustomers = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/customers', { cache: 'no-store' })
-      if (res.ok) {
-        const data = (await res.json()) as { customers: CustomerRow[] }
-        setCustomers(data.customers ?? [])
-      }
+      const { ok, data } = await requestJson<{ customers: CustomerRow[] }>('/api/customers')
+      if (ok) setCustomers(data.customers ?? [])
     } finally {
       setLoading(false)
     }
@@ -73,20 +71,19 @@ export function CustomersPage({
     e.preventDefault()
     setSaving(true)
     try {
-      const url = editing ? `/api/customers/${editing.id}` : '/api/customers'
-      const method = editing ? 'PATCH' : 'POST'
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contact_name: contactName,
-          email,
-          company_name: companyName,
-          phone: phone || undefined,
-        }),
-      })
-      const data = (await res.json()) as { error?: string }
-      if (!res.ok) {
+      const { ok, data } = await requestJson<{ error?: string }>(
+        editing ? `/api/customers/${editing.id}` : '/api/customers',
+        {
+          method: editing ? 'PATCH' : 'POST',
+          body: {
+            contact_name: contactName,
+            email,
+            company_name: companyName,
+            phone: phone || undefined,
+          },
+        },
+      )
+      if (!ok) {
         notify(data.error || 'Could not save customer.')
         return
       }
@@ -145,13 +142,7 @@ export function CustomersPage({
                   <td>
                     <StatusPill>Active</StatusPill>
                   </td>
-                  <td>
-                    {new Date(c.created_at).toLocaleDateString('en-GB', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                  </td>
+                  <td>{formatShortDate(c.created_at)}</td>
                   <td>
                     {isAdmin ? (
                       <button

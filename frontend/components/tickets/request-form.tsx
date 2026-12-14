@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { ArrowRight } from 'lucide-react'
+import { requestJson } from '@/lib/format'
 import { ActionButton } from '@/components/shared/ui'
 
 export function RequestForm({
@@ -29,24 +30,11 @@ export function RequestForm({
     setSubmitting(true)
 
     try {
-      const res = await fetch('/api/tickets', {
+      const { ok, data } = await requestJson<{ ticket?: { ticket_code: string } }>('/api/tickets', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName,
-          customerEmail,
-          subject,
-          priority,
-          description,
-        }),
+        body: { customerName, customerEmail, subject, priority, description },
       })
-
-      const data = (await res.json()) as {
-        ticket?: { ticket_code: string }
-        error?: string
-      }
-
-      if (!res.ok || !data.ticket) {
+      if (!ok || !data.ticket) {
         setErrorMessage(data.error || 'Could not create support request.')
         return
       }

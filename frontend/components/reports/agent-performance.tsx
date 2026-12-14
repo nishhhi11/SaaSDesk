@@ -32,7 +32,11 @@ export function AgentPerformance() {
       <div className="metric-grid">
         <MetricCard
           label="SLA compliance"
-          value={`${s?.slaCompliancePct ?? 100}%`}
+          value={
+            s?.slaCompliancePct !== null && s?.slaCompliancePct !== undefined
+              ? `${s.slaCompliancePct}%`
+              : 'N/A'
+          }
           note="Answered within target"
           icon={Timer}
         />

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Clock3, Send, ShieldCheck, Workflow } from 'lucide-react'
 import type { AutomationEventRow } from '@backend/types/database'
+import { formatShortDateTime, requestJson } from '@/lib/format'
 import { ActionButton, MetricCard, StatusPill } from '@/components/shared/ui'
 
 interface AutomationStatusResponse {
@@ -28,10 +29,8 @@ export function AutomationPage({
   const loadAutomation = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/admin/automation', { cache: 'no-store' })
-      if (res.ok) {
-        setData((await res.json()) as AutomationStatusResponse)
-      }
+      const { ok, data: resData } = await requestJson<AutomationStatusResponse>('/api/admin/automation')
+      if (ok) setData(resData)
     } finally {
       setLoading(false)
     }
@@ -214,16 +213,7 @@ export function AutomationPage({
                     <td>
                       <StatusPill>{ev.status || 'Skipped'}</StatusPill>
                     </td>
-                    <td>
-                      {ev.created_at
-                        ? new Date(ev.created_at).toLocaleString('en-GB', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : '—'}
-                    </td>
+                    <td>{ev.created_at ? formatShortDateTime(ev.created_at) : '—'}</td>
                     <td>{detail}</td>
                   </tr>
                 )

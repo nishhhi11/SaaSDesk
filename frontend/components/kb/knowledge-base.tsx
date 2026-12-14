@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import type { KbArticleView } from '@backend/types/database'
+import { formatShortDate } from '@/lib/format'
 import { ActionButton, StatusPill } from '@/components/shared/ui'
 
 export function KnowledgeBase({
@@ -99,14 +100,7 @@ export function KnowledgeBase({
               <h3>{a.title}</h3>
               <p>{a.content.slice(0, 110)}</p>
               <div className="mt-3 flex justify-between text-[11px] text-slate-400">
-                <span>
-                  Updated{' '}
-                  {new Date(a.updated_at).toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: 'short',
-                    year: 'numeric',
-                  })}
-                </span>
+                <span>Updated {formatShortDate(a.updated_at)}</span>
                 <span>Read article →</span>
               </div>
             </button>

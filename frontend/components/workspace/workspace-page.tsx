@@ -131,10 +131,14 @@ export function WorkspacePage({
     void loadTickets()
   }, [loadTickets])
 
-  const viewTickets = useMemo(
-    () => liveTickets.map(mapTicketRowToView),
-    [liveTickets],
-  )
+  const viewTickets = useMemo(() => {
+    const mapped = liveTickets.map(mapTicketRowToView)
+    if (isAdmin && role === 'Customer' && mapped.length > 0) {
+      const sampleCustomer = mapped[0].customer
+      return mapped.filter((t) => t.customer === sampleCustomer)
+    }
+    return mapped
+  }, [liveTickets, isAdmin, role])
 
   const liveByCode = useMemo(() => {
     const map = new Map<string, TicketView>()
